@@ -696,6 +696,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
   var N_VIS = 30;
   var BAR_N = 42;
   var AUTO_OK_MS = 1200;
+  function autoOkDelay() { return qidNow() === "qlook" ? 2800 : AUTO_OK_MS; }
   var SPEED_MS = 8000;
   var RECENT_WINDOW = 30;
   var MISS_GAP = 12;
@@ -753,9 +754,9 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
     "s121": "s187"
   };
   var LOOK_RULE = [
-    "Fresh = the first close beyond the call or put trigger (23.6) was on this bar or the last bar, and it has not pulled back yet.",
-    "Pullback = it already broke and tagged the Golden Gate (38.2), and is now pulling back toward the ribbon (8 / 21 / 34) or the trigger.",
-    "Neither = no first close in the last 2 bars, or chop inside — including a stale old break with no pullback, a Golden Gate that already tagged 61.8 (the play is done, even if price comes back), or a move already at full range (1 ATR)."
+    "Fresh = the first close beyond the call or put trigger (23.6) was on this bar or the last bar, and it has not pulled back yet. An 8-touch on that same break bar is the impulse, not a pullback.",
+    "Pullback = it already broke and tagged the Golden Gate (38.2), and is now pulling back toward the ribbon (8 / 21 / 34) or the trigger. The 8 does not have to sit at the trigger — tagging the 8 between the trigger and 38.2 still counts.",
+    "Neither = no first close in the last 2 bars, or chop inside — including a stale old break with no pullback, a Golden Gate that already tagged 61.8 (the play is done, even if price later tags the 8), or a move already at full range (1 ATR)."
   ];
 
   var SKILL_DEFS = [
@@ -1169,6 +1170,44 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
     return "N";
   }
 
+  function impulseEightOnBreak(s) {
+    var ev = pullEvent(s);
+    if (!ev || ev.br == null || !ev.side) return false;
+    var b = s.bars[ev.br];
+    if (!b) return false;
+    return ev.side === "long" ? b.l <= b.e8 + TOUCH_PAD : b.h >= b.e8 - TOUCH_PAD;
+  }
+
+  function eightBetweenLevels(s) {
+    var ev = pullEvent(s);
+    if (!ev || ev.pull == null || !ev.side) return false;
+    if (ev.kind !== "8" && ev.kind !== "ribbon") return false;
+    var e8 = s.bars[ev.pull].e8;
+    var lv = s.levels;
+    if (ev.side === "long") return e8 > lv.pTrig && e8 < lv.p382;
+    if (ev.side === "short") return e8 < lv.mTrig && e8 > lv.m382;
+    return false;
+  }
+
+  function lookDeciding(s) {
+    var look = lookWant(s);
+    if (look === "B") {
+      if (impulseEightOnBreak(s)) return "The deciding difference was that this is the first close itself. An 8-touch on the break bar is the impulse, not a pullback.";
+      return "The deciding difference was that the first close past the trigger is on this bar or the last bar, and price has not pulled back yet.";
+    }
+    if (look === "P") {
+      if (eightBetweenLevels(s)) return "The deciding difference was that after tagging 38.2, price came back to the 8 sitting between the trigger and 38.2. That mid-level ribbon tag is a pullback — it does not have to return all the way to the trigger.";
+      return "The deciding difference was that the first close already happened, 38.2 is tagged, and this is a pullback to the ribbon or the trigger, with 61.8 not yet tagged.";
+    }
+    if (tagged618SinceBreak(s) && !atFullRange(s)) {
+      return "The deciding difference was that 61.8 has already been tagged since the trigger break. Once that happens, the Golden Gate is done — even if price later tags the 8. That's neither.";
+    }
+    if (atFullRange(s)) {
+      return "The deciding difference was that price has already reached full range (1 ATR). That's neither — too late to chase.";
+    }
+    return "The deciding difference was that this is not a first close in the last 2 bars, and it is not a 38.2 ribbon pullback that is still live. That's neither.";
+  }
+
   function truthOf(s, q) {
     if (q === "q1") return s.q1;
     if (q === "q2a") return s.q2 === "I" || s.q2 === "W" ? "N" : "Y";
@@ -1199,6 +1238,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
 
   function highlightFor(q) {
     if (q === "q1") return "ribbon";
+    if (q === "qlook") return "look";
     if (q === "q3") return "gate";
     return "fence";
   }
@@ -1292,6 +1332,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
 
   function skillHighlight(id) {
     if (id === "ribbon") return "ribbon";
+    if (id === "fresh-pull" || id === "fresh-stale") return "look";
     if (id === "gg") return "gate";
     return "fence";
   }
@@ -1522,7 +1563,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
       return "It already broke and tagged 38.2 earlier. Now it is pulling back toward the 8 EMA or the trigger. That's a pullback.";
     }
     if (tagged618SinceBreak(s) && !atFullRange(s)) {
-      return ran + " 61.8 has already been tagged since the trigger break. Once that happens, the Golden Gate is done (stale), even if price comes back. That's neither — not a new GG entry.";
+      return ran + " 61.8 has already been tagged since the trigger break. Once that happens, the Golden Gate is done (stale), even if price later tags the 8. That's neither — not a new GG entry.";
     }
     if (atFullRange(s) || s.tag === "ex") {
       if (atFullRange(s)) return ran + " Price already reached full range (1 ATR). That's neither — too late to chase the day-mode move. Mid-range 61.8 is the first target, not the end.";
@@ -2375,7 +2416,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
     var mastered = stats.filter(function (s) { return s.lvl === "mastered"; });
     weak.sort(function (a, b) { return a.rank - b.rank || a.n - b.n; });
     var nShown = (sv.shown || []).length;
-    var due = reviewDueList(sv);
+    var due = todaysReviewQueue(sv);
     if (due.length && nShown % 2 === 0) {
       return { skill: due[0].skill || "fresh-pull", hard: false, speed: false, skillOnly: true, review: true, n: Math.min(6, due.length) };
     }
@@ -2603,9 +2644,13 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
         if (caps[idx].indexOf(name) < 0) caps[idx].push(name);
       }
       var ran = lookRanInfo(scenario);
-      addCap(marks.br, ran.ago != null && ran.ago >= 2 ? ("Break · " + ran.ago + " ago") : "Break");
+      var look = lookWant(scenario);
+      var stale618 = tagged618SinceBreak(scenario) && !atFullRange(scenario);
+      if (look === "B" && impulseEightOnBreak(scenario)) addCap(marks.br, "Break · 8-touch is the impulse, not a pullback");
+      else addCap(marks.br, ran.ago != null && ran.ago >= 2 ? ("Break · " + ran.ago + " ago") : "Break");
       addCap(marks.tag, "38.2");
-      addCap(marks.pull, pullCaption(marks));
+      if (marks.pull != null && (stale618 || look === "N")) addCap(marks.pull, "8-touch, not a live GG");
+      else addCap(marks.pull, pullCaption(marks));
       if (marks.pull !== marks.now) addCap(marks.now, "Now");
       Object.keys(caps).forEach(function (k) {
         var i = Number(k);
@@ -2616,10 +2661,12 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
         parts.push('<text x="' + x + '" y="' + (padT + plotH + 20) + '" text-anchor="' + anchor + '" fill="#e6edf3" font-size="10" font-weight="700" font-family="system-ui,sans-serif">' + esc(caps[k].join(" · ")) + "</text>");
       });
       var cueY = padT + 14;
-      if (ran && ran.dist != null && isFinite(ran.dist) && (lookWant(scenario) === "N" || ran.at618 || (ran.ago != null && ran.ago >= 2))) {
+      if (ran && ran.dist != null && isFinite(ran.dist) && (look === "N" || ran.at618 || (ran.ago != null && ran.ago >= 2) || (look === "B" && impulseEightOnBreak(scenario)) || (look === "P" && eightBetweenLevels(scenario)))) {
         var cue = (ran.dist >= 0 ? "+" : "") + fmtAtrPct(ran.dist) + " from trigger";
         if (atFullRange(scenario)) cue += " · already at 1 ATR (full range)";
         else if (tagged618SinceBreak(scenario)) cue += " · 61.8 already tagged — GG done (stale)";
+        else if (look === "P" && eightBetweenLevels(scenario)) cue += " · 8 is between the trigger and 38.2 — that's the pullback";
+        else if (look === "B" && impulseEightOnBreak(scenario)) cue += " · 8-touch on the break is the impulse, not a pullback";
         else if (ran.at618) cue += " · mid-range 61.8 (first target, not too late)";
         parts.push('<text x="' + (padL + plotW - 4) + '" y="' + cueY + '" text-anchor="end" fill="#e3b341" font-size="12" font-weight="700" font-family="system-ui,sans-serif">' + esc(cue) + "</text>");
         cueY += 14;
@@ -3041,7 +3088,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
     var s = current();
     if (!s) return ["qlook"];
     if (ui.review) {
-      var dueQs = reviewDueList(save).filter(function (it) { return it.id === s.id && it.q; }).map(function (it) { return it.q; });
+      var dueQs = todaysReviewQueue(save).filter(function (it) { return it.id === s.id && it.q; }).map(function (it) { return it.q; });
       if (dueQs.length) return dueQs;
     }
     if ((ui.focus || ui.skillOnly) && ui.skill) return [skillQid(ui.skill)];
@@ -3105,7 +3152,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
       autoTimer = setTimeout(function () {
         autoTimer = null;
         afterCorrect();
-      }, AUTO_OK_MS);
+      }, autoOkDelay());
     } else if (ui.phase === "ask") {
       startSpeedClock();
     }
@@ -3180,7 +3227,9 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
     if (seed) exclude.push(seed.id);
     var n = opts.n || (focus ? 5 : 1);
     var charts;
-    if (ui.review) {
+    if (opts.ids && opts.ids.length) {
+      charts = opts.ids.map(function (id) { return byId(ALL, id); }).filter(Boolean);
+    } else if (ui.review) {
       charts = pickReviewCharts(exclude, n);
       if (!charts.length) ui.review = false;
     }
@@ -3395,7 +3444,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
       autoTimer = setTimeout(function () {
         autoTimer = null;
         afterCorrect();
-      }, AUTO_OK_MS);
+      }, autoOkDelay());
     }
   }
 
@@ -3422,7 +3471,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
       autoTimer = setTimeout(function () {
         autoTimer = null;
         afterCorrect();
-      }, AUTO_OK_MS);
+      }, autoOkDelay());
     }
   }
 
@@ -3568,10 +3617,15 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
       lines.push("Accuracy: " + pct(MT.ok, MT.n) + " (" + MT.ok + "/" + MT.n + ")");
     }
     var dueN = reviewDueCount(save);
+    var openN = reviewOpenCount(save);
     var waitN = reviewWaitingCount(save);
     lines.push("");
     lines.push("Review queue");
-    lines.push("Due today: " + dueN + "  ·  waiting (not yet due): " + waitN + "  ·  until " + REVIEW_STREAK + " in a row right");
+    if (openN > REVIEW_DAILY_CAP) {
+      lines.push("Due today: " + dueN + " queued from " + openN + " open (capped at " + REVIEW_DAILY_CAP + " so the day stays manageable)  ·  waiting (not yet due): " + waitN + "  ·  until " + REVIEW_STREAK + " in a row right");
+    } else {
+      lines.push("Due today: " + dueN + "  ·  waiting (not yet due): " + waitN + "  ·  until " + REVIEW_STREAK + " in a row right");
+    }
     var ex = save.exam || emptyExam();
     lines.push("");
     lines.push("Saty answer key (separate from recognition)");
@@ -3639,6 +3693,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
 
   /* ---------- Stricter spaced review ---------- */
   var REVIEW_STREAK = 2;
+  var REVIEW_DAILY_CAP = 20;
 
   function addDays(stamp, n) {
     var p = String(stamp || todayStamp()).split("-");
@@ -3651,7 +3706,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
 
   function reviewKey(id, q) { return id + "|" + q; }
 
-  function emptyReview() { return { items: {}, seeded: false }; }
+  function emptyReview() { return { items: {}, seeded: false, dayPack: null }; }
 
   function seedReviewFromHistory(d, s) {
     var last = {};
@@ -3671,6 +3726,9 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
     if (raw && typeof raw === "object") {
       d.items = raw.items && typeof raw.items === "object" ? Object.assign({}, raw.items) : {};
       d.seeded = !!raw.seeded;
+      if (raw.dayPack && typeof raw.dayPack === "object" && raw.dayPack.day && Array.isArray(raw.dayPack.keys)) {
+        d.dayPack = { day: String(raw.dayPack.day), keys: raw.dayPack.keys.map(String) };
+      }
     }
     if (!d.seeded) {
       seedReviewFromHistory(d, s || {});
@@ -3701,7 +3759,44 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
     return n;
   }
 
-  function reviewDueCount(sv) { return reviewDueList(sv).length; }
+  function reviewSkillScore(sv, skill) {
+    var rec = lastSkillAcc(sv, skill, 20);
+    if (rec && rec.n >= 5) return rec.acc;
+    var st = skillStats(sv, skill);
+    return st && st.n ? st.ok / st.n : 0.55;
+  }
+
+  function prioritizeReviewItems(sv, items) {
+    return (items || []).slice().sort(function (a, b) {
+      var sa = reviewSkillScore(sv, a.skill || "fresh-pull");
+      var sb = reviewSkillScore(sv, b.skill || "fresh-pull");
+      if (sa !== sb) return sa - sb;
+      var qa = a.q === "qlook" ? 0 : 1;
+      var qb = b.q === "qlook" ? 0 : 1;
+      if (qa !== qb) return qa - qb;
+      return String(a.due || "").localeCompare(String(b.due || "")) || String(a.id || "").localeCompare(String(b.id || ""));
+    });
+  }
+
+  function ensureDayPack(sv) {
+    if (!sv.review) sv.review = emptyReview();
+    var R = sv.review;
+    var today = todayStamp();
+    if (!R.dayPack || R.dayPack.day !== today || !Array.isArray(R.dayPack.keys)) {
+      var packed = prioritizeReviewItems(sv, reviewDueList(sv)).slice(0, REVIEW_DAILY_CAP);
+      R.dayPack = { day: today, keys: packed.map(function (it) { return reviewKey(it.id, it.q); }) };
+    }
+    return R.dayPack;
+  }
+
+  function todaysReviewQueue(sv) {
+    var allow = {};
+    ensureDayPack(sv).keys.forEach(function (k) { allow[k] = true; });
+    return reviewDueList(sv).filter(function (it) { return allow[reviewKey(it.id, it.q)]; });
+  }
+
+  function reviewDueCount(sv) { return todaysReviewQueue(sv).length; }
+  function reviewOpenCount(sv) { return reviewDueList(sv).length; }
 
   function recordReview(id, q, correct, skill) {
     if (!id || !q) return;
@@ -3726,11 +3821,15 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
       items[k] = it;
     }
     save.review.items = items;
+    if (!correct) {
+      var pack = ensureDayPack(save);
+      if (pack.keys.indexOf(k) < 0 && pack.keys.length < REVIEW_DAILY_CAP) pack.keys.push(k);
+    }
   }
 
   function pickReviewCharts(exclude, n) {
     n = n || 6;
-    var due = reviewDueList(save);
+    var due = prioritizeReviewItems(save, todaysReviewQueue(save));
     var out = [];
     var seen = {};
     (exclude || []).forEach(function (id) { seen[id] = true; });
@@ -3746,11 +3845,51 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
   }
 
   function startReviewDue() {
-    var due = reviewDueList(save);
+    var due = todaysReviewQueue(save);
     if (!due.length) return false;
     var skill = due[0].skill || "fresh-pull";
     startPlay(false, skill, null, { skillOnly: true, review: true, n: Math.min(6, due.length) });
     return true;
+  }
+
+  function lookPairList() {
+    var seen = {}, out = [];
+    Object.keys(LOOK_PAIRS).forEach(function (id) {
+      var other = LOOK_PAIRS[id];
+      var key = [id, other].sort().join(":");
+      if (seen[key]) return;
+      seen[key] = true;
+      var a = byId(ALL, id), b = byId(ALL, other);
+      if (!a || !b) return;
+      var early = a.tmin <= b.tmin ? a : b;
+      var late = early === a ? b : a;
+      out.push({ early: early, late: late });
+    });
+    return out;
+  }
+
+  function lookPairEarly(s) {
+    if (!s || !LOOK_PAIRS[s.id]) return null;
+    var p = byId(ALL, LOOK_PAIRS[s.id]);
+    if (!p) return null;
+    return p.tmin <= s.tmin ? p : null;
+  }
+
+  function startLookPairDrill() {
+    var pairs = lookPairList();
+    pairs.sort(function (a, b) {
+      var ra = lookWant(a.late) === "N" ? 0 : eightBetweenLevels(a.late) ? 1 : 2;
+      var rb = lookWant(b.late) === "N" ? 0 : eightBetweenLevels(b.late) ? 1 : 2;
+      return ra - rb;
+    });
+    var must = { s027: true, s064: true, s081: true };
+    var ids = [];
+    pairs.forEach(function (p) { if (must[p.late.id]) ids.push(p.late.id); });
+    pairs.forEach(function (p) {
+      if (ids.length >= 8) return;
+      if (ids.indexOf(p.late.id) < 0) ids.push(p.late.id);
+    });
+    startPlay(true, "fresh-pull", null, { skillOnly: true, contrast: true, n: ids.length, ids: ids });
   }
 
   /* ---------- Vomy drill (graded from the Vomy video, conservative labels only) ---------- */
@@ -5203,6 +5342,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
     var html = '<div class="learn">';
     var dueNow = reviewDueCount(save);
     if (dueNow) html += '<button type="button" class="opt tone-long" id="btn-review">Review due (' + dueNow + ")</button>";
+    html += '<button type="button" class="opt tone-long" id="btn-lookpairs">Fresh vs pullback pairs</button>';
     html += '<button type="button" class="opt tone-long" id="btn-notrade">Trade or no trade?</button>';
     html += '<button type="button" class="opt tone-none" id="btn-manage">Manage the trade</button>';
     html += '<button type="button" class="opt tone-none" id="btn-vomy">Vomy drill</button>';
@@ -5341,10 +5481,24 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
       body += '<p class="muted">This is the trade-or-no-trade check. Pick a reason, or say this is a trade.</p>';
       body += renderAsideOpts("pick");
     } else if (ui.phase === "ask") {
+      if (q === "qlook") {
+        var askEarly = lookPairEarly(s);
+        if (askEarly) {
+          body += '<div class="pair-label">Same day, earlier — compare, then answer about the chart above</div>' + drawChart(askEarly, N_VIS, "look", true);
+        }
+      }
       body += '<p class="prompt">' + esc(promptOf(q)) + "</p>";
       body += '<div class="opts" id="opts">' + renderButtons(q) + "</div>";
     } else if (ui.phase === "feedback") {
       body += '<div class="verdict ok">Yes — ' + esc(labelOf(q, truthOf(s, q))) + "</div>";
+      if (q === "qlook") {
+        body += '<p class="ran-cue">' + esc(lookDeciding(s)) + "</p>";
+        var okPartner = LOOK_PAIRS[s.id] ? byId(ALL, LOOK_PAIRS[s.id]) : null;
+        if (okPartner) {
+          var okLabel = lookWant(okPartner) === "B" ? "Same day, at the first close — a fresh break" : lookWant(okPartner) === "P" ? "Same day, the live 38.2 pullback" : "Same day, already neither (often 61.8 already tagged)";
+          body += '<div class="pair-label">' + esc(okLabel) + "</div>" + drawChart(okPartner, N_VIS, "look", true);
+        }
+      }
     } else if (ui.phase === "lesson") {
       var lines = lessonLines(s, ui.lessonSkill || skill);
       body += '<div class="verdict bad">' + (ui.timeout ? "Time's up. The answer is " : "Not quite. The answer is ") + esc(labelOf(q, truthOf(s, q))) + ".</div>";
@@ -5353,6 +5507,7 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
         body += '<div class="look-rule">';
         LOOK_RULE.forEach(function (line) { body += "<p>" + esc(line) + "</p>"; });
         body += "</div>";
+        body += '<p class="ran-cue">' + esc(lookDeciding(s)) + "</p>";
         body += "<p>" + esc(lookWhy(s)) + "</p>";
         var info = lookRanInfo(s);
         var ranBits = [];
@@ -5461,6 +5616,14 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
       clearL2Timer();
       if (save.l2) save.l2.resume = false;
       startPlay(true, "no-trade", null, { skillOnly: true, n: 8 });
+      render();
+    });
+    hook("btn-lookpairs", function () {
+      clearAuto();
+      clearSpeed();
+      clearL2Timer();
+      if (save.l2) save.l2.resume = false;
+      startLookPairDrill();
       render();
     });
     hook("btn-review", function () {
@@ -5711,6 +5874,16 @@ d22|Q|ba1i|26nm|w0k|16|27|zttddiddiiiiiiiiiiiiddiiiii|XXXXXXUUUUUUUUUUUUUUUUUUUU
     startReviewDue: function () { startReviewDue(); render(); },
     chooseSkill: function () { return chooseSkill(save); },
     REVIEW_STREAK: REVIEW_STREAK,
+    REVIEW_DAILY_CAP: REVIEW_DAILY_CAP,
+    reviewOpenCount: function () { return reviewOpenCount(save); },
+    todaysReviewQueue: function () { return todaysReviewQueue(save); },
+    lookDeciding: lookDeciding,
+    eightBetweenLevels: eightBetweenLevels,
+    impulseEightOnBreak: impulseEightOnBreak,
+    lookPairList: lookPairList,
+    lookPairEarly: lookPairEarly,
+    startLookPairDrill: function () { startLookPairDrill(); render(); },
+    highlightFor: highlightFor,
     addDays: addDays,
     todayStamp: todayStamp,
     step: function (v) {
