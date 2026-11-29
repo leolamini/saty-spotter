@@ -73,6 +73,7 @@ body {
 }
 .chart svg { display: block; width: 100%; height: auto; max-height: 52vh; touch-action: pan-y; user-select: none; }
 .caption { margin: 6px 0 10px; color: var(--muted); font-size: 11px; line-height: 1.35; }
+.corr-line { margin: 4px 0 10px; font-size: 15px; font-weight: 650; color: #e6edf3; line-height: 1.35; }
 .prompt {
   font-size: 17px;
   font-weight: 600;
@@ -2698,12 +2699,254 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
   }
 
   /* ---------- chart ---------- */
+  function taughtEntryBar(s) {
+    var setup = l2SetupOf(s);
+    if (!s || !setup || setup.action === "N") return null;
+    if (setup.kind === "gg") {
+      var ev = pullEvent(s);
+      if (ev && ev.pull != null && ev.pull >= 0) return ev.pull;
+    }
+    if (typeof s.fc === "number" && s.fc >= 0 && s.fc < N_VIS) return s.fc;
+    var side = setup.action === "S" ? "short" : "long";
+    var br = currentCross(s, side);
+    return br != null ? br : N_VIS - 1;
+  }
+
+  function taughtPlan(s) {
+    var setup = l2SetupOf(s);
+    if (!s || !setup || setup.action === "N") return null;
+    var bar = taughtEntryBar(s);
+    if (bar == null || !s.bars[bar]) return null;
+    var side = setup.action;
+    var stops = l2StopLevels(s, side);
+    var stopWant = l2CorrectStop(setup.kind);
+    var stop = null;
+    var i;
+    for (i = 0; i < stops.length; i++) if (stops[i].v === stopWant) stop = stops[i];
+    if (!stop) stop = stops[0];
+    var tgts = l2TargetLevels(s, side);
+    return {
+      entryBar: bar,
+      side: side,
+      setupKind: setup.kind,
+      entry: s.bars[bar].c,
+      stopPx: stop.px,
+      stopLabel: setup.kind === "gg" ? "Stop · 8" : "Stop · trigger",
+      scalePx: tgts[0].px,
+      tgtPx: tgts[1].px,
+      fullPx: tgts[2].px
+    };
+  }
+
+  function shortCorrectionLine(corr) {
+    if (!corr) return "";
+    if (corr.line) return corr.line;
+    if (corr.mode === "false") return "No trade. The red X is where you took it — the reason is marked on the chart.";
+    if (corr.mode === "wrong-side") return "Wrong direction. Enter " + (corr.side === "S" ? "short" : "long") + " here.";
+    if (corr.mode === "missed") {
+      var typ = corr.setupKind === "gg" ? "Golden Gate" : "trigger";
+      var stop = corr.setupKind === "gg" ? "Stop: close back beyond the 8." : "Stop: close back inside the trigger.";
+      return "Enter " + (corr.side === "S" ? "short" : "long") + " here — a " + typ + ". " + stop + " First target 61.8 (38.2 is a scale, 1 ATR is the runner).";
+    }
+    if (corr.mode === "reason") return "No entry. The reason is marked on the chart.";
+    if (corr.mode === "early-late") return "The arrow is the labeled entry bar. The other mark is where you entered.";
+    return "";
+  }
+
+  function buildQuestionCorrection(s, q, got) {
+    if (!s) return null;
+    var setup = l2SetupOf(s);
+    var plan = taughtPlan(s);
+    var corr = { reveal: true, cues: true, entries: [], falses: [], yours: [] };
+    if (q === "qnt") {
+      var saidTrade = got === "none";
+      if (setup.action !== "N" && plan) {
+        corr.mode = "missed";
+        corr.entries = [plan];
+        corr.side = plan.side;
+        corr.setupKind = plan.setupKind;
+      } else if (saidTrade) {
+        corr.mode = "false";
+        corr.falses = [{ bar: N_VIS - 1, side: setup.action === "S" ? "S" : "L" }];
+        corr.reason = asideReason(s);
+        corr.shadeFence = corr.reason === "inside";
+      } else {
+        corr.mode = "reason";
+        corr.reason = asideReason(s);
+        corr.shadeFence = corr.reason === "inside";
+      }
+    } else if (q === "q3") {
+      if (truthOf(s, "q3") === "Y" && plan) {
+        corr.mode = "missed";
+        corr.entries = [plan];
+        corr.side = plan.side;
+        corr.setupKind = plan.setupKind;
+      } else {
+        corr.mode = got === "Y" ? "false" : "reason";
+        if (got === "Y") corr.falses = [{ bar: N_VIS - 1 }];
+        corr.reason = asideReason(s);
+      }
+    } else if (q === "qlook" || q === "q2f") {
+      var look = lookWant(s);
+      if ((look === "B" || look === "P" || (q === "q2f" && !atFullRange(s) && setup.action !== "N")) && plan) {
+        corr.mode = "missed";
+        corr.entries = [plan];
+        corr.side = plan.side;
+        corr.setupKind = plan.setupKind;
+      } else {
+        corr.mode = "reason";
+        corr.reason = asideReason(s) || (tagged618SinceBreak(s) ? "stale" : atFullRange(s) ? "late" : null);
+        corr.shadeFence = corr.reason === "inside";
+      }
+    } else {
+      corr.mode = "reason";
+      corr.reveal = false;
+      corr.reason = asideReason(s);
+    }
+    corr.line = shortCorrectionLine(corr);
+    return corr;
+  }
+
+  function l2MistakeCorrection(s, rec) {
+    if (!s || !rec) return null;
+    var setup = l2SetupOf(s);
+    var plan = taughtPlan(s);
+    var corr = { reveal: true, cues: true, entries: [], falses: [], yours: [] };
+    if (setup.action !== "N" && plan) {
+      if (!rec.okSetup && rec.pick && rec.pick !== "W" && rec.pick !== "N" && rec.pick !== setup.action) corr.mode = "wrong-side";
+      else if (!rec.okSetup) corr.mode = "missed";
+      else return null;
+      corr.entries = [plan];
+      corr.side = plan.side;
+      corr.setupKind = plan.setupKind;
+      if (rec.pick === "L" || rec.pick === "S") {
+        corr.yours = [{ bar: N_VIS - 1, side: rec.pick, label: rec.pick === setup.action ? "You entered" : "Your take" }];
+      }
+    } else if (rec.pick === "L" || rec.pick === "S") {
+      corr.mode = "false";
+      corr.falses = [{ bar: N_VIS - 1, side: rec.pick }];
+      corr.reason = asideReason(s);
+      corr.shadeFence = corr.reason === "inside";
+    } else if (!rec.process || !rec.process.aside) {
+      corr.mode = "reason";
+      corr.reason = asideReason(s);
+      corr.shadeFence = corr.reason === "inside";
+    } else {
+      return null;
+    }
+    corr.line = shortCorrectionLine(corr);
+    return corr;
+  }
+
+  function planAtDayBar(day, playI, want) {
+    var bar = day.warm + playI;
+    var b = day.bars[bar];
+    if (!b || !want || want.action === "N") return null;
+    var lv = day.levels;
+    var side = want.action;
+    return {
+      entryBar: bar,
+      side: side,
+      setupKind: want.kind,
+      entry: b.c,
+      stopPx: want.kind === "gg" ? b.e8 : (side === "L" ? lv.pTrig : lv.mTrig),
+      stopLabel: want.kind === "gg" ? "Stop · 8" : "Stop · trigger",
+      scalePx: side === "L" ? lv.p382 : lv.m382,
+      tgtPx: side === "L" ? lv.p618 : lv.m618,
+      fullPx: side === "L" ? lv.p100 : lv.m100
+    };
+  }
+
+  function replayFalseMark(day, playI, kind) {
+    var bar = day.warm + playI;
+    var b = day.bars[bar];
+    if (!b) return null;
+    var lv = day.levels;
+    if (kind === "tw" || kind === "ch") return { i: bar, kind: "twist", px: b.e8, px2: b.e21, px3: b.e34, caption: kind === "ch" ? "still tangled" : "twisted / flat", color: "#e3b341" };
+    if (kind === "nh") return { i: bar, kind: "hold", px: b.e8, caption: "didn't hold 8", color: "#f0883e" };
+    if (kind === "in") return { i: bar, kind: "inside", px: b.c, caption: "inside the fence", color: "#58a6ff" };
+    if (kind === "ex") {
+      var mid = (lv.pdc + b.c) / 2;
+      var lvl = b.c <= lv.pdc ? lv.m100 : lv.p100;
+      return { i: bar, kind: "full", px: b.c, level: lvl, caption: "1 ATR — too late", color: "#f85149" };
+    }
+    if (kind === "dg") return { i: bar, kind: "fade", px: b.c, caption: "fade — ribbon against", color: "#f85149" };
+    if (kind === "st") {
+      var j, tagged = null;
+      for (j = 0; j <= bar; j++) {
+        if (day.bars[j].l <= lv.m618) { tagged = { i: j, px: day.bars[j].l, level: lv.m618 }; break; }
+        if (day.bars[j].h >= lv.p618) { tagged = { i: j, px: day.bars[j].h, level: lv.p618 }; break; }
+      }
+      if (tagged) return { i: tagged.i, kind: "stale618", px: tagged.px, level: tagged.level, caption: "61.8 tagged — stale", color: "#e3b341" };
+      return { i: bar, kind: "break", px: b.c, caption: "stale break", color: "#e3b341" };
+    }
+    return { i: bar, kind: "x", px: b.c, caption: "no trade", color: "#f85149" };
+  }
+
+  function replayCorrections(day, ses) {
+    if (!day || !ses) return null;
+    var corr = { reveal: false, cues: true, entries: [], falses: [], yours: [], marks: [], shadeFence: false };
+    var i, want, got, plan, mark;
+    var missed = 0, falseTakes = 0, earlyLate = 0;
+    for (i = 0; i < day.play; i++) {
+      want = wantOfChar(day.wants.charAt(i));
+      got = (ses.picks || [])[i];
+      if (want.action !== "N") {
+        if (got !== want.action) {
+          plan = planAtDayBar(day, i, want);
+          if (plan) corr.entries.push(plan);
+          missed += 1;
+          if (got === "L" || got === "S") {
+            corr.yours.push({ bar: day.warm + i, side: got, label: "Your take" });
+            earlyLate += 1;
+          }
+        }
+      } else if (got === "L" || got === "S") {
+        corr.falses.push({ bar: day.warm + i, side: got });
+        mark = replayFalseMark(day, i, want.kind);
+        if (mark) corr.marks.push(mark);
+        if (want.kind === "in") corr.shadeFence = true;
+        falseTakes += 1;
+      }
+    }
+    /* Early/late: he took the correct side on a different bar than the labeled entry. */
+    for (i = 0; i < day.play; i++) {
+      want = wantOfChar(day.wants.charAt(i));
+      if (want.action === "N") continue;
+      got = (ses.picks || [])[i];
+      if (got === want.action) continue;
+      var k;
+      for (k = 0; k < day.play; k++) {
+        if (k === i) continue;
+        var g2 = (ses.picks || [])[k];
+        var w2 = wantOfChar(day.wants.charAt(k));
+        if (g2 === want.action && w2.action === "N") {
+          corr.yours.push({ bar: day.warm + k, side: g2, label: "You entered" });
+          earlyLate += 1;
+        }
+      }
+    }
+    if (!corr.entries.length && !corr.falses.length) return null;
+    if (earlyLate && corr.entries.length) corr.mode = "early-late";
+    else if (corr.falses.length && !corr.entries.length) corr.mode = "false";
+    else if (corr.entries.length && corr.entries[0] && corr.yours.length && corr.yours[0].side && corr.yours[0].side !== corr.entries[0].side) corr.mode = "wrong-side";
+    else corr.mode = "missed";
+    if (corr.entries[0]) {
+      corr.side = corr.entries[0].side;
+      corr.setupKind = corr.entries[0].setupKind;
+    }
+    corr.line = shortCorrectionLine(corr);
+    return corr;
+  }
+
+
   function esc(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
-  function drawChart(scenario, shown, highlight, compact, trade) {
+  function drawChart(scenario, shown, highlight, compact, trade, correction) {
     var W = 800, H = compact ? 230 : 520;
+    var hasCorr = !!(correction && (correction.entries || correction.falses || correction.yours || correction.cues));
     var padL = 58, padR = 86, padT = 18, padB = 32;
     var plotW = W - padL - padR, plotH = H - padT - padB;
     var nMax = Math.max(BAR_N, (scenario.bars && scenario.bars.length) || BAR_N);
@@ -2734,8 +2977,8 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       lo = Math.min(lo, Math.min.apply(null, near.map(function (L) { return L.y; })));
       hi = Math.max(hi, Math.max.apply(null, near.map(function (L) { return L.y; })));
     }
-    var tag618 = scenario.replay ? null : first618Tag(scenario);
-    var side618 = scenario.replay ? null : ribbonSide(scenario);
+    var tag618 = (scenario.replay && !(correction && correction.cues && !scenario.replayDay)) ? null : (scenario.replay ? null : first618Tag(scenario));
+    var side618 = (scenario.replay && !correction) ? null : ribbonSide(scenario);
     var lvl618 = side618 === "short" ? lv.m618 : side618 === "long" ? lv.p618 : null;
     /* Always keep the trade-direction 61.8 line in view on setup charts so a miss or a wick tag is visible. */
     if (lvl618 != null) {
@@ -2746,7 +2989,10 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       lo = Math.min(lo, tag618.px, tag618.level);
       hi = Math.max(hi, tag618.px, tag618.level);
     }
-    var ntMarks = scenario.replay ? [] : noTradeMarks(scenario);
+    var ntMarks = (scenario.replay && !(correction && correction.cues)) ? [] : (scenario.replay ? [] : noTradeMarks(scenario));
+    if (correction && correction.marks && correction.marks.length) {
+      ntMarks = ntMarks.concat(correction.marks);
+    }
     if (!scenario.replay && showTeachMarks(highlight, trade)) {
       var alreadyCap = {};
       ntMarks.forEach(function (m) { if (m.caption) alreadyCap[m.i] = true; });
@@ -2766,6 +3012,21 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
         if (p != null && isFinite(p)) { lo = Math.min(lo, p); hi = Math.max(hi, p); }
       });
     }
+    var corrEntries = (correction && correction.entries) || (correction && correction.entryBar != null ? [correction] : []);
+    var corrFalses = (correction && correction.falses) || [];
+    var corrYours = (correction && correction.yours) || [];
+    corrEntries.forEach(function (e) {
+      [e.entry, e.stopPx, e.scalePx, e.tgtPx, e.fullPx].forEach(function (p) {
+        if (p != null && isFinite(p)) { lo = Math.min(lo, p); hi = Math.max(hi, p); }
+      });
+    });
+    if (correction && correction.marks) {
+      correction.marks.forEach(function (m) {
+        [m.px, m.px2, m.px3, m.level].forEach(function (p) {
+          if (p != null && isFinite(p)) { lo = Math.min(lo, p); hi = Math.max(hi, p); }
+        });
+      });
+    }
     if (hi <= lo) hi = lo + 1;
     function yAt(p) { return padT + ((hi - p) / (hi - lo)) * plotH; }
     var slot = plotW / nMax;
@@ -2780,7 +3041,7 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     var decX = padL + slot * (decI + 0.5);
     var glow = highlight === "ribbon";
     var lookOn = highlight === "look";
-    var fenceOn = highlight === "fence" || lookOn;
+    var fenceOn = highlight === "fence" || lookOn || !!(correction && correction.shadeFence);
     var gateOn = highlight === "gate" || lookOn;
     var marks = (!scenario.replay && (lookOn || gateOn || fenceOn)) ? lookMarks(scenario) : null;
     var yTopFence = yAt(Math.min(hi, Math.max(lo, lv.pTrig)));
@@ -2880,7 +3141,7 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       if (marks.pull != null && (stale618 || look === "N")) addCap(marks.pull, "8-touch · " + (how8 || "wick") + ", not a live GG");
       else addCap(marks.pull, pullCaption(marks) + (how8 ? " · " + how8 : ""));
       if (marks.pull !== marks.now) addCap(marks.now, "Now");
-      Object.keys(caps).forEach(function (k) {
+      if (!hasCorr) Object.keys(caps).forEach(function (k) {
         var i = Number(k);
         var x = xAt(i);
         var anchor = "middle";
@@ -2903,7 +3164,7 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
         var evCue = "Trigger recapture · 8 is " + fmtPts(marks.miss8) + " pts " + (marks.side === "short" ? "above the high" : "below the low");
         parts.push('<text x="' + (padL + plotW - 4) + '" y="' + cueY + '" text-anchor="end" fill="#e3b341" font-size="12" font-weight="700" font-family="system-ui,sans-serif">' + esc(evCue) + "</text>");
       }
-      parts.push('<text x="' + (padL + 4) + '" y="' + (padT + 14) + '" text-anchor="start" fill="#8b949e" font-size="10" font-family="system-ui,sans-serif">trigger = close · 38.2 / 61.8 = wick · GG hold = close</text>');
+      if (!hasCorr) parts.push('<text x="' + (padL + 4) + '" y="' + (padT + 14) + '" text-anchor="start" fill="#8b949e" font-size="10" font-family="system-ui,sans-serif">trigger = close · 38.2 / 61.8 = wick · GG hold = close</text>');
     } else if (marks) {
       var howBr2 = "close";
       var how382b = marks.tag != null ? (fibHow(scenario, marks.tag, "382") || "wick") : null;
@@ -2917,12 +3178,12 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       if (marks.pull != null && marks.pull !== marks.tag && marks.pull !== marks.br) {
         parts.push('<text x="' + xAt(marks.pull) + '" y="' + (padT + plotH + 20) + '" text-anchor="middle" fill="#e3b341" font-size="10" font-weight="700" font-family="system-ui,sans-serif">' + esc((pullCaption(marks) || "8") + (how8b ? " · " + how8b : "")) + "</text>");
       }
-      parts.push('<text x="' + (padL + 4) + '" y="' + (padT + 14) + '" text-anchor="start" fill="#8b949e" font-size="10" font-family="system-ui,sans-serif">trigger = close · 38.2 / 61.8 = wick · GG hold = close</text>');
-      parts.push('<text x="' + (decX - 4) + '" y="' + (padT + plotH + 20) + '" text-anchor="end" fill="#8b949e" font-size="11" font-family="system-ui,sans-serif">Decision</text>');
+      if (!hasCorr) parts.push('<text x="' + (padL + 4) + '" y="' + (padT + 14) + '" text-anchor="start" fill="#8b949e" font-size="10" font-family="system-ui,sans-serif">trigger = close · 38.2 / 61.8 = wick · GG hold = close</text>');
+      if (!hasCorr) parts.push('<text x="' + (decX - 4) + '" y="' + (padT + plotH + 20) + '" text-anchor="end" fill="#8b949e" font-size="11" font-family="system-ui,sans-serif">Decision</text>');
     } else {
-      parts.push('<text x="' + (decX - 4) + '" y="' + (padT + plotH + 20) + '" text-anchor="end" fill="#8b949e" font-size="11" font-family="system-ui,sans-serif">Decision</text>');
+      if (!hasCorr) parts.push('<text x="' + (decX - 4) + '" y="' + (padT + plotH + 20) + '" text-anchor="end" fill="#8b949e" font-size="11" font-family="system-ui,sans-serif">Decision</text>');
     }
-    if (trade && trade.entry != null) {
+    if (trade && trade.entry != null && !hasCorr) {
       function mark(y, color, label) {
         if (y == null || !isFinite(y)) return;
         parts.push('<line x1="' + padL + '" x2="' + (padL + plotW) + '" y1="' + yAt(y) + '" y2="' + yAt(y) + '" stroke="' + color + '" stroke-width="1.6" stroke-dasharray="4 3"/>');
@@ -2932,6 +3193,79 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       mark(trade.stopPx, "#f85149", "Stop");
       mark(trade.tgtPx, "#3fb950", "Target");
       if (trade.exit != null) mark(trade.exit, "#e3b341", "Exit");
+    }
+    if (hasCorr) {
+      var labelSlots = [];
+      function corrLine(y, color, label, dashed) {
+        if (y == null || !isFinite(y)) return;
+        parts.push('<line x1="' + padL + '" x2="' + (padL + plotW) + '" y1="' + yAt(y) + '" y2="' + yAt(y) + '" stroke="' + color + '" stroke-width="' + (dashed ? 1.5 : 2) + '"' + (dashed ? ' stroke-dasharray="4 3"' : "") + "/>");
+        var ly = yAt(y) - 4;
+        var s;
+        for (s = 0; s < labelSlots.length; s++) {
+          if (Math.abs(labelSlots[s] - ly) < 12) ly = labelSlots[s] - 12;
+        }
+        ly = Math.max(padT + 10, Math.min(padT + plotH - 2, ly));
+        labelSlots.push(ly);
+        parts.push('<text x="' + (padL + 4) + '" y="' + ly + '" fill="' + color + '" font-size="11" font-weight="700" font-family="system-ui,sans-serif">' + esc(label) + "</text>");
+      }
+      function entryArrow(x, y, side, label) {
+        var up = side !== "S";
+        var color = up ? "#3fb950" : "#f85149";
+        var h = 22, w = 12;
+        var tipY = y;
+        var baseY = up ? y + h : y - h;
+        var pts = x.toFixed(1) + "," + tipY.toFixed(1) + " " + (x - w).toFixed(1) + "," + baseY.toFixed(1) + " " + (x + w).toFixed(1) + "," + baseY.toFixed(1);
+        parts.push('<polygon points="' + pts + '" fill="' + color + '" stroke="#0e1116" stroke-width="1.2"/>');
+        var tx = x + 16;
+        var anchor = "start";
+        if (x > padL + plotW * 0.62) { tx = x - 16; anchor = "end"; }
+        var ty = up ? Math.min(padT + plotH - 6, baseY + 4) : Math.max(padT + 12, baseY);
+        parts.push('<text x="' + tx + '" y="' + ty + '" text-anchor="' + anchor + '" fill="' + color + '" font-size="12" font-weight="700" font-family="system-ui,sans-serif" stroke="#0e1116" stroke-width="3" paint-order="stroke">' + esc(label) + "</text>");
+      }
+      function redX(x, y, label) {
+        var r = 9;
+        parts.push('<line x1="' + (x - r) + '" y1="' + (y - r) + '" x2="' + (x + r) + '" y2="' + (y + r) + '" stroke="#f85149" stroke-width="3.4" stroke-linecap="round"/>');
+        parts.push('<line x1="' + (x + r) + '" y1="' + (y - r) + '" x2="' + (x - r) + '" y2="' + (y + r) + '" stroke="#f85149" stroke-width="3.4" stroke-linecap="round"/>');
+        if (label) {
+          var tx = x + 14, anchor = "start";
+          if (x > padL + plotW * 0.62) { tx = x - 14; anchor = "end"; }
+          parts.push('<text x="' + tx + '" y="' + (y - 12) + '" text-anchor="' + anchor + '" fill="#f85149" font-size="12" font-weight="700" font-family="system-ui,sans-serif" stroke="#0e1116" stroke-width="3" paint-order="stroke">' + esc(label) + "</text>");
+        }
+      }
+      var drawnLevels = {};
+      function onceLevel(key, fn) { if (drawnLevels[key]) return; drawnLevels[key] = true; fn(); }
+      corrEntries.forEach(function (e) {
+        var bi = e.entryBar;
+        if (bi == null || !scenario.bars[bi]) return;
+        var x = xAt(bi);
+        var b = scenario.bars[bi];
+        parts.push('<rect x="' + (x - bodyW) + '" y="' + padT + '" width="' + (bodyW * 2) + '" height="' + plotH + '" fill="' + (e.side === "S" ? "rgba(248,81,73,0.20)" : "rgba(63,185,80,0.20)") + '"/>');
+        onceLevel("stop:" + e.stopPx, function () { corrLine(e.stopPx, "#f85149", e.stopLabel || "Stop"); });
+        onceLevel("scale:" + e.scalePx, function () { corrLine(e.scalePx, "#d29922", "38.2 scale", true); });
+        onceLevel("tgt:" + e.tgtPx, function () { corrLine(e.tgtPx, "#3fb950", "61.8"); });
+        onceLevel("full:" + e.fullPx, function () { corrLine(e.fullPx, "#8b949e", "1 ATR", true); });
+        entryArrow(x, yAt(e.entry != null ? e.entry : b.c), e.side, e.side === "S" ? "Enter short" : "Enter long");
+      });
+      corrFalses.forEach(function (f) {
+        if (f.bar == null || !scenario.bars[f.bar]) return;
+        var x = xAt(f.bar);
+        var b = scenario.bars[f.bar];
+        parts.push('<rect x="' + (x - bodyW) + '" y="' + padT + '" width="' + (bodyW * 2) + '" height="' + plotH + '" fill="rgba(248,81,73,0.22)"/>');
+        redX(x, yAt(b.c), "No trade");
+      });
+      corrYours.forEach(function (y) {
+        if (y.bar == null || !scenario.bars[y.bar]) return;
+        var alreadyEntry = corrEntries.some(function (e) { return e.entryBar === y.bar; });
+        var alreadyFalse = corrFalses.some(function (f) { return f.bar === y.bar; });
+        if (alreadyEntry || alreadyFalse) return;
+        var x = xAt(y.bar);
+        var b = scenario.bars[y.bar];
+        parts.push('<rect x="' + (x - bodyW) + '" y="' + padT + '" width="' + (bodyW * 2) + '" height="' + plotH + '" fill="rgba(210,153,34,0.22)"/>');
+        parts.push('<circle cx="' + x + '" cy="' + yAt(b.c) + '" r="6" fill="none" stroke="#d29922" stroke-width="2.4"/>');
+        var tx = x + 14, anchor = "start";
+        if (x > padL + plotW * 0.62) { tx = x - 14; anchor = "end"; }
+        parts.push('<text x="' + tx + '" y="' + (yAt(b.c) - 12) + '" text-anchor="' + anchor + '" fill="#d29922" font-size="12" font-weight="700" font-family="system-ui,sans-serif" stroke="#0e1116" stroke-width="3" paint-order="stroke">' + esc(y.label || "You entered") + "</text>");
+      });
     }
     parts.push("</svg>");
     return parts.join("");
@@ -3275,7 +3609,12 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     var htmlStrip = '<div class="strip">Day replay' + (ses.review ? " · review" : "") + " · bar " + Math.min(playI + 1, day.play) + " of " + day.play + " · " + esc(day.name) + " · " + esc(day.when) + "</div>";
     html += htmlStrip;
     html += '<div class="stage">';
-    html += '<div class="chart">' + drawChart(asScenario(day, shown), shown, "fence", false) + '<div class="caption">' + esc(day.name) + " · regular session 6:30 a.m.–1:15 p.m. PT · day ATR from prior session close</div></div>";
+    var rpCorr = (ses.phase === "review") ? replayCorrections(day, ses) : null;
+    var rpHl = rpCorr ? "look" : "fence";
+    if (rpCorr) rpCorr.cues = true;
+    html += '<div class="chart">' + drawChart(asScenario(day, shown), shown, rpHl, false, null, rpCorr) + '<div class="caption">' + esc(day.name) + " · regular session 6:30 a.m.–1:15 p.m. PT · day ATR from prior session close</div>";
+    if (rpCorr && rpCorr.line) html += '<p class="corr-line">' + esc(rpCorr.line) + "</p>";
+    html += "</div>";
 
     if (ses.phase === "play") {
       var hch = (day.hourly && day.hourly.charAt(playI)) || "X";
@@ -4835,16 +5174,18 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
   function el(id) { return document.getElementById(id); }
 
 
-  function renderChart(s, highlight, compact) {
+  function renderChart(s, highlight, compact, correction) {
     if (!s) return "";
     var shown = N_VIS;
-    return (
+    if (correction && correction.reveal) shown = Math.min(s.bars.length, N_VIS + N_FWD);
+    var html = (
       '<div class="chart">' +
-        drawChart(s, shown, highlight, compact) +
-        '<div class="caption">' + esc(s.name) + " · " + esc(s.when) + " · PDC " + esc(fmt(s.levels.pdc)) + " · ATR " + esc(fmt(s.levels.atr)) + "</div>" +
-        renderFlag(s.id, "play") +
-      "</div>"
+        drawChart(s, shown, highlight, compact, null, correction) +
+        '<div class="caption">' + esc(s.name) + " · " + esc(s.when) + " · PDC " + esc(fmt(s.levels.pdc)) + " · ATR " + esc(fmt(s.levels.atr)) + (shown > N_VIS ? " · next bars revealed" : "") + "</div>"
     );
+    if (correction && correction.line) html += '<p class="corr-line">' + esc(correction.line) + "</p>";
+    html += renderFlag(s.id, "play") + "</div>";
+    return html;
   }
 
   function flagFor(id, view) {
@@ -5441,14 +5782,21 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     }
     var shown = Math.max(1, Math.min(ses.shown || 16, s.bars.length));
     var overlay = null;
+    var l2Corr = null;
     var reviewing = ses.phase === "outcome" || ses.phase === "aside-fix";
-    if (reviewing && ses.outcome && (ses.outcome.pick === "L" || ses.outcome.pick === "S")) {
-      overlay = ses.outcome;
-      shown = Math.max(shown, (ses.outcome.hitBar || N_VIS) + 1);
+    if (reviewing && ses.outcome) {
+      l2Corr = l2MistakeCorrection(s, ses.outcome);
+      if (l2Corr && l2Corr.reveal) shown = Math.min(s.bars.length, Math.max(shown, N_VIS + N_FWD, (ses.outcome.hitBar || N_VIS) + 1));
+      else if (ses.outcome.pick === "L" || ses.outcome.pick === "S") {
+        overlay = ses.outcome;
+        shown = Math.max(shown, (ses.outcome.hitBar || N_VIS) + 1);
+      }
     }
     var hl = reviewing ? "look" : "fence";
     html += '<div class="stage">';
-    html += '<div class="chart">' + drawChart(s, shown, hl, false, overlay) + '<div class="caption">' + esc(s.name) + " · " + esc(s.when) + " · " + shown + " bars shown · $1.50 round-trip in the sim</div>" + renderFlag(s.id, "trade") + "</div>";
+    html += '<div class="chart">' + drawChart(s, shown, hl, false, overlay, l2Corr) + '<div class="caption">' + esc(s.name) + " · " + esc(s.when) + " · " + shown + " bars shown · $1.50 round-trip in the sim</div>";
+    if (l2Corr && l2Corr.line) html += '<p class="corr-line">' + esc(l2Corr.line) + "</p>";
+    html += renderFlag(s.id, "trade") + "</div>";
 
     if (ses.phase === "replay") {
       html += '<p class="prompt">Watch the tape. No future bars are shown.</p>';
@@ -5504,7 +5852,9 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
         html += '<div class="chk ' + (rec.process && rec.process.target ? "yes" : "no") + '">' + (rec.process && rec.process.target ? "✓" : "✗") + " Target</div>";
       }
       html += "</div>";
-      if (ses.note) html += "<p>" + esc(ses.note) + "</p>";
+      if (l2Corr && l2Corr.line) {
+        if (ses.note && rec.okSetup) html += "<p class=\"muted\">" + esc(ses.note) + "</p>";
+      } else if (ses.note) html += "<p>" + esc(ses.note) + "</p>";
       html += "<p class=\"muted\">Taught answer: " + (setup.action === "N" ? "no trade (" + esc(asideLabel(asideReason(s))) + " — " + esc(noTradeReason(s)) + ")" : (setup.action === "L" ? "long " : "short ") + (setup.kind === "gg" ? "Golden Gate (first official target 61.8, stop at the 8)" : "trigger (first official target 61.8, stop inside the trigger)")) + ".</p>";
       if (ses.phase === "aside-fix") {
         html += '<p class="prompt">Tap the stand-aside reason before you continue.</p>';
@@ -5819,7 +6169,9 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     var lookLesson = ui.phase === "lesson" && (ui.lessonSkill === "fresh-pull" || q === "qlook");
     var ggLesson = ui.phase === "lesson" && (ui.lessonSkill === "gg" || q === "q3");
     var hl = lookLesson ? "look" : (ggLesson ? "look" : (ui.phase === "lesson" && ui.lessonSkill ? skillHighlight(ui.lessonSkill) : highlightFor(q)));
-    var body = renderChart(s, hl, false);
+    var playCorr = null;
+    if (ui.phase === "lesson") playCorr = buildQuestionCorrection(s, q, ui.asidePick || ui.picked);
+    var body = renderChart(s, hl, false, playCorr);
 
     if (ui.phase === "ask" && q === "qnt") {
       body += '<p class="prompt">Any reason to stand aside?</p>';
@@ -5849,11 +6201,7 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       body += '<div class="verdict bad">' + (ui.timeout ? "Time's up. The answer is " : "Not quite. The answer is ") + esc(labelOf(q, truthOf(s, q))) + ".</div>";
       body += '<div class="lesson">';
       if (lookLesson) {
-        body += '<div class="look-rule">';
-        LOOK_RULE.forEach(function (line) { body += "<p>" + esc(line) + "</p>"; });
-        body += "</div>";
         body += '<p class="ran-cue">' + esc(lookDeciding(s)) + "</p>";
-        body += "<p>" + esc(lookWhy(s)) + "</p>";
         var info = lookRanInfo(s);
         var ranBits = [];
         if (info.ago == null) ranBits.push("First close: not in this window");
@@ -5890,12 +6238,15 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
         body += "</div>";
         if (chk.yes && chk.kind === "trigger") {
           var missBit = (chk.miss8 != null && chk.miss8 > 0.01) ? (" The " + (chk.side === "short" ? "high" : "low") + " missed the 8 by " + fmtPts(chk.miss8) + " points — a trigger recapture still counts.") : "";
-          body += "<p>Golden Gate (38.2) is tagged. The pull here is a recapture of the " + (chk.side === "short" ? "put" : "call") + " trigger, not a wick of the 8." + missBit + " The close held, and 61.8 has not been tagged yet. About a 60% chance of reaching 61.8 (the Golden FIB). Once 61.8 has been tagged, the Golden Gate is done (stale), even if price comes back.</p>";
-        } else if (chk.yes) body += "<p>Golden Gate (38.2) is tagged, with a ribbon pullback that held, and 61.8 has not been tagged yet. About a 60% chance of reaching 61.8 (the Golden FIB). Once 61.8 has been tagged, the Golden Gate is done (stale), even if price comes back.</p>";
-        else body += "<p>" + esc(lessonLines(s, "gg").join(" ")) + "</p>";
+          body += "<p class=\"muted\">The pull is a recapture of the " + (chk.side === "short" ? "put" : "call") + " trigger, not a wick of the 8." + missBit + "</p>";
+        } else if (!chk.yes) body += "<p class=\"muted\">" + esc((lessonLines(s, "gg")[0] || "")) + "</p>";
       } else {
-        lines.forEach(function (line) { body += "<p>" + esc(line) + "</p>"; });
-        if (TAG_WHY[s.tag]) body += "<p>" + esc(TAG_WHY[s.tag]) + "</p>";
+        if (playCorr && playCorr.line) {
+          if (lines[0] && lines[0] !== playCorr.line) body += '<p class="muted">' + esc(lines[0]) + "</p>";
+        } else {
+          lines.forEach(function (line) { body += "<p>" + esc(line) + "</p>"; });
+          if (TAG_WHY[s.tag]) body += "<p>" + esc(TAG_WHY[s.tag]) + "</p>";
+        }
       }
       if (q === "qnt" && ui.asideFix) {
         body += '<p class="prompt">Tap the stand-aside reason before you continue.</p>';
@@ -6153,6 +6504,14 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     asideLabel: asideLabel,
     CLOSE_WICK_RULE: CLOSE_WICK_RULE,
     lookDeciding: lookDeciding,
+    taughtPlan: taughtPlan,
+    taughtEntryBar: taughtEntryBar,
+    buildQuestionCorrection: buildQuestionCorrection,
+    l2MistakeCorrection: l2MistakeCorrection,
+    replayCorrections: replayCorrections,
+    planAtDayBar: planAtDayBar,
+    shortCorrectionLine: shortCorrectionLine,
+    drawChart: drawChart,
     touchHow: touchHow,
     eightHow: eightHow,
     fibHow: fibHow,
