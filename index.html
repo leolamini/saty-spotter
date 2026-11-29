@@ -75,6 +75,11 @@ body {
 .caption { margin: 6px 0 10px; color: var(--muted); font-size: 11px; line-height: 1.35; }
 .corr-line { margin: 4px 0 10px; font-size: 15px; font-weight: 650; color: #e6edf3; line-height: 1.35; }
 .chip { display: inline-block; margin: 0 0 8px; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; border: 1px solid var(--line); }
+.vy-key { list-style: none; margin: 4px 0 10px; padding: 0; font-size: 13px; line-height: 1.35; color: #e6edf3; }
+.vy-key li { margin: 3px 0; }
+.vy-key b { display: inline-block; min-width: 20px; height: 20px; line-height: 18px; text-align: center; border-radius: 50%; border: 1.5px solid #e3b341; background: #2a2410; color: #e3b341; font-size: 11px; margin-right: 6px; }
+.vy-key li.no b { border-color: #f85149; background: #3d1618; color: #f85149; }
+.vy-line { margin: 4px 0 10px; font-size: 14px; font-weight: 650; color: #e6edf3; line-height: 1.35; }
 .chip.neither { background: #2a2410; color: #e3b341; border-color: #6b5a1a; }
 .prompt {
   font-size: 17px;
@@ -4416,6 +4421,8 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       if (VY.last && VY.last.n) lines.push("Last: " + VY.last.ok + "/" + VY.last.n + " (" + Math.round((100 * VY.last.ok) / VY.last.n) + "%)");
       if (VY.best) lines.push("Best: " + VY.best + "/" + VOMY_EXAM.length);
       lines.push("Attempts logged: " + (VY.logs ? VY.logs.length : 0) + " answers (not counted in the recognition score).");
+      var vyWeak = vomyWeakLine();
+      if (vyWeak) lines.push("Missed most: " + vyWeak);
     }
     var MT = save.mtf || emptyMtf();
     lines.push("");
@@ -4815,7 +4822,11 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       writeSave(save);
       return;
     }
-    V.session = { ids: VOMY_EXAM.map(function (q) { return q.id; }), index: 0, phase: "ask", pick: null, ok: false, answers: [] };
+    var ids = VOMY_EXAM.map(function (q) { return q.id; });
+    var partial = false;
+    if (force && force.only && force.only.length) { ids = force.only.slice(); partial = true; }
+    else ids = vomyOrder();
+    V.session = { ids: ids, index: 0, phase: "ask", pick: null, ok: false, answers: [], ex: {}, partial: partial };
     ui.view = "vomy";
     writeSave(save);
   }
@@ -4837,7 +4848,7 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     ses.ok = v === q.want;
     ses.phase = "feedback";
     ses.answers = (ses.answers || []).concat([{ id: q.id, pick: v, correct: ses.ok }]);
-    V.logs = (V.logs || []).concat([{ id: q.id, pick: v, correct: ses.ok, at: Date.now() }]);
+    V.logs = (V.logs || []).concat([{ id: q.id, pick: v, correct: ses.ok, ex: ses.ex && ses.ex[q.id] != null ? ses.ex[q.id] : null, at: Date.now() }]);
     writeSave(save);
     render();
   }
@@ -4850,8 +4861,10 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       var ok = 0;
       (ses.answers || []).forEach(function (a) { if (a.correct) ok += 1; });
       var n = ses.ids.length;
-      V.last = { ok: ok, n: n, at: Date.now() };
-      if (ok > (V.best || 0)) V.best = ok;
+      if (!ses.partial) {
+        V.last = { ok: ok, n: n, at: Date.now() };
+        if (ok > (V.best || 0)) V.best = ok;
+      }
       ses.phase = "done";
       ses.okCount = ok;
       writeSave(save);
@@ -4878,7 +4891,9 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     var html = '<div class="stage">';
     html += "<h2>Vomy drill</h2>";
     if (!ses || !ses.ids || !ses.ids.length) {
-      html += '<p class="prompt">Seven questions from Saty\'s Vomy video. Labels stay conservative: we only grade what he says on that tape, including the stacked 48 and that a break-and-hold of the 48 is confirmation.</p>';
+      html += '<p class="prompt">Seven questions from Saty\'s Vomy video, each on a real chart with the 8, 13, 21, 34 and 48 and the ATR levels. After you answer, the chart marks where each step shows up. Labels stay conservative: we only grade what he says on that tape.</p>';
+      var weakIntro = vomyWeakLine();
+      if (weakIntro) html += '<p class="ran-cue">Weakest so far: ' + esc(weakIntro) + ". Those questions come first.</p>";
       if (V.last && V.last.n) html += '<p class="ran-cue">Last: ' + V.last.ok + "/" + V.last.n + (V.best ? " · best " + V.best + "/" + VOMY_EXAM.length : "") + "</p>";
       html += '<button type="button" class="opt tone-long" id="vomy-start">Start</button>';
       html += '<button type="button" class="opt tone-none" id="vomy-back">Back</button>';
@@ -4887,7 +4902,12 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     }
     if (ses.phase === "done") {
       html += "<h2>" + ses.okCount + " / " + ses.ids.length + "</h2>";
-      html += "<p>Scored separately from recognition. Best: " + (V.best || 0) + "/" + VOMY_EXAM.length + ".</p>";
+      html += "<p>" + (ses.partial ? "Redo round (not counted in your best). " : "") + "Scored separately from recognition. Best: " + (V.best || 0) + "/" + VOMY_EXAM.length + ".</p>";
+      var missedIds = (ses.answers || []).filter(function (a) { return !a.correct; }).map(function (a) { return a.id; });
+      if (missedIds.length) {
+        html += '<p class="ran-cue">Missed: ' + missedIds.map(function (id) { return esc(VOMY_CONCEPT[id] || id); }).join("; ") + ".</p>";
+        html += '<button type="button" class="opt tone-short" id="vomy-redo">Redo the ones I missed (' + missedIds.length + ")</button>";
+      }
       html += '<button type="button" class="opt tone-long" id="vomy-start">Try again</button>';
       html += '<button type="button" class="opt tone-none" id="vomy-back">Back</button>';
       html += "</div>";
@@ -4895,6 +4915,7 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     }
     var q = vomyCurrent();
     html += '<p class="muted">Question ' + (ses.index + 1) + " of " + ses.ids.length + "</p>";
+    html += vomyChartHtml(q, ses.phase !== "ask");
     html += '<p class="prompt">' + esc(q.q) + "</p>";
     if (ses.phase === "ask") {
       html += '<div class="opts" id="vomy-opts">';
@@ -4913,6 +4934,283 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     html += '<button type="button" class="learn-link" id="vomy-back" style="margin-top:12px">Leave drill</button>';
     html += "</div>";
     return html;
+  }
+
+
+  /* ---------- Vomy visuals: real day charts with the 13 and the 48 ---------- */
+  /* Each row: day id, direction (-1 bearish Vomy off resistance, +1 inverse off support), peak/trough bar P,
+     8+13 break B, first 48 test T, 13 retest R, break-and-hold of the 48 C, next pullback PB.
+     Found by scanning the real day pool for the sequence on his tape: stacked 8/13/21/34/48 into a peak,
+     close through the 8 and 13, touch of the 48, a retest of the 13 that is rejected, then two closes beyond the 48. */
+  var VOMY_EX = [["d08",1,10,11,12,13,16,18],["d18",-1,7,15,16,17,22,26],["d26",1,22,26,28,29,32,34],["d27",1,12,16,16,17,19,23],["d31",-1,11,12,12,15,17,20],["d52",-1,4,8,10,12,14,18],["d77",-1,20,23,26,29,31,35],["d86",-1,15,16,17,18,19,22],["d103",-1,8,13,16,17,19,21],["d105",-1,8,9,12,13,15,17],["d115",-1,16,17,18,19,23,25],["d137",-1,8,11,12,13,15,19]];
+  var VOMY_CONCEPT = {
+    v01: "the stacked trend first",
+    v02: "the sequence after resistance",
+    v03: "what confirms (break and hold of the 48)",
+    v04: "no chasing after the 48 break",
+    v05: "the 13 retest as an early entry",
+    v06: "the inverse (support instead of resistance)",
+    v07: "ATR profit takes (previous close, put trigger)"
+  };
+  var VOMY_CUT = { v01: "P", v02: "P", v03: "R", v04: "C1", v05: "R", v06: "R", v07: "C1" };
+
+  function vomyEx(i) {
+    var e = VOMY_EX[i];
+    if (!e) return null;
+    return { i: i, day: e[0], dir: e[1], P: e[2], B: e[3], T: e[4], R: e[5], C: e[6], PB: e[7] };
+  }
+
+  function vomyStacked(b, dir) {
+    return dir === -1
+      ? (b.e8 > b.e13 && b.e13 > b.e21 && b.e21 > b.e34 && b.e34 > b.e48)
+      : (b.e8 < b.e13 && b.e13 < b.e21 && b.e21 < b.e34 && b.e34 < b.e48);
+  }
+
+  /* First bar after the 8/13 break where the ribbon has fully re-stacked the new way (the multi-EMA crossover he describes). */
+  function vomyFlipBar(day, ex) {
+    for (var i = ex.B; i < day.bars.length; i++) if (vomyStacked(day.bars[i], -ex.dir)) return i;
+    return -1;
+  }
+
+  function vomyWindow(day, ex) {
+    return { start: Math.max(0, ex.P - 12), end: Math.min(day.bars.length - 1, ex.PB + 3) };
+  }
+
+  function vomyCutBar(qid, ex) {
+    var c = VOMY_CUT[qid] || "P";
+    return c === "C1" ? ex.C + 1 : ex[c];
+  }
+
+  function vomyPdcInView(day, ex) {
+    var w = vomyWindow(day, ex);
+    var lo = Infinity, hi = -Infinity;
+    for (var i = w.start; i <= w.end; i++) { lo = Math.min(lo, day.bars[i].l, day.bars[i].e48); hi = Math.max(hi, day.bars[i].h, day.bars[i].e48); }
+    var pad = day.atr * 0.15;
+    return day.levels.pdc >= lo - pad && day.levels.pdc <= hi + pad && day.levels.mTrig >= lo - pad * 3;
+  }
+
+  function vomyUsage(qid, exI) {
+    var V = vomyState(), n = 0;
+    (V.logs || []).forEach(function (l) { if (l.id === qid && l.ex === exI) n += 1; });
+    return n;
+  }
+
+  function vomyExFor(q) {
+    var ses = vomyState().session;
+    if (!ses) return null;
+    if (!ses.ex) ses.ex = {};
+    if (ses.ex[q.id] != null && vomyEx(ses.ex[q.id])) return vomyEx(ses.ex[q.id]);
+    var used = {};
+    Object.keys(ses.ex).forEach(function (k) { used[ses.ex[k]] = (used[ses.ex[k]] || 0) + 1; });
+    var want = q.id === "v06" ? 1 : -1;
+    var qn = parseInt(q.id.slice(1), 10) || 0;
+    var best = null, bestScore = Infinity;
+    for (var k = 0; k < VOMY_EX.length; k++) {
+      var i = (k + qn * 2) % VOMY_EX.length;
+      var e = vomyEx(i);
+      if (e.dir !== want) continue;
+      var day = dayById(e.day);
+      if (!day) continue;
+      if (q.id === "v07" && !vomyPdcInView(day, e)) continue;
+      var score = vomyUsage(q.id, i) * 10 + (used[i] || 0) * 3;
+      if (score < bestScore) { best = i; bestScore = score; }
+    }
+    if (best == null) best = VOMY_EX.findIndex(function (e) { return e[1] === want; });
+    ses.ex[q.id] = best;
+    return vomyEx(best);
+  }
+
+  function vomyMarksFor(qid, day, ex) {
+    var bear = ex.dir === -1;
+    var m = [];
+    var fin = { i: ex.P, t: bear ? "The fin: the stacked move tops out (resistance)" : "The fin: the stacked down-move bottoms out (support)" };
+    var brk = { i: ex.B, t: bear ? "Closed below the 8 and the 13" : "Closed above the 8 and the 13" };
+    var tst = { i: ex.T, t: "Tested the 48" };
+    var ret = { i: ex.R, t: bear ? "Retest of the 13, rejected" : "Retest of the 13, held" };
+    var con = { i: ex.C, t: bear ? "Closed under the 48, next close holds below: confirmed" : "Closed over the 48, next close holds above: confirmed" };
+    var pb = { i: ex.PB, t: "Next pullback: the entry after the 48 break" };
+    var fl = vomyFlipBar(day, ex);
+    var flip = fl >= 0 && fl <= vomyWindow(day, ex).end ? { i: fl, t: bear ? "Ribbon flipped: 8 under 13 under 21 under 34 under 48" : "Ribbon flipped: 8 over 13 over 21 over 34 over 48" } : null;
+    if (qid === "v01") m = [fin];
+    else if (qid === "v02") m = [fin, brk, tst, ret];
+    else if (qid === "v03") m = [ret, con];
+    else if (qid === "v04") m = [con, { i: ex.C + 1, t: "Do not chase here", no: true }, pb];
+    else if (qid === "v05") m = [brk, ret];
+    else if (qid === "v06") m = [fin, brk, tst, ret, con];
+    else if (qid === "v07") m = [ret, con];
+    if ((qid === "v02" || qid === "v06") && flip) m.push(flip);
+    m.sort(function (a, b) { return a.i - b.i; });
+    var n = 0;
+    m.forEach(function (x) { if (!x.no) { n += 1; x.n = n; } });
+    return m;
+  }
+
+  function vomyChartSvg(day, ex, qid, revealed) {
+    var W = 800, H = 470, padL = 58, padR = 80, padT = 34, padB = 20;
+    var plotW = W - padL - padR, plotH = H - padT - padB;
+    var bear = ex.dir === -1;
+    var w = vomyWindow(day, ex);
+    var cut = Math.min(vomyCutBar(qid, ex), w.end);
+    var last = revealed ? w.end : cut;
+    var nSlots = w.end - w.start + 1;
+    var lv = day.levels;
+    var lo = Infinity, hi = -Infinity, i;
+    for (i = w.start; i <= w.end; i++) {
+      var b0 = day.bars[i];
+      lo = Math.min(lo, b0.l, b0.e8, b0.e13, b0.e21, b0.e34, b0.e48);
+      hi = Math.max(hi, b0.h, b0.e8, b0.e13, b0.e21, b0.e34, b0.e48);
+    }
+    var hiLv = qid === "v07";
+    if (hiLv) { lo = Math.min(lo, lv.pdc, lv.mTrig); hi = Math.max(hi, lv.pdc); }
+    var pad = Math.max((hi - lo) * 0.08, day.atr * 0.04);
+    lo -= pad; hi += pad;
+    var yAt = function (p) { return padT + ((hi - p) / (hi - lo)) * plotH; };
+    var slot = plotW / nSlots, bodyW = Math.max(5, slot * 0.7);
+    var xAt = function (k) { return padL + slot * (k - w.start + 0.5); };
+    var parts = [];
+    parts.push('<svg viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" aria-label="15-minute chart with the 8, 13, 21, 34 and 48 averages and ATR levels">');
+    parts.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#0e1116"/>');
+    var levels = [
+      { y: lv.p100, n: "+1 ATR" }, { y: lv.p786, n: "+78.6" }, { y: lv.p618, n: "+61.8" }, { y: lv.p50, n: "+50" },
+      { y: lv.p382, n: "+GG 38.2" }, { y: lv.pTrig, n: "+Call" }, { y: lv.pdc, n: "PDC", solid: true }, { y: lv.mTrig, n: "\u2212Put" },
+      { y: lv.m382, n: "\u2212GG 38.2" }, { y: lv.m50, n: "\u221250" }, { y: lv.m618, n: "\u221261.8" }, { y: lv.m786, n: "\u221278.6" }, { y: lv.m100, n: "\u22121 ATR" }
+    ];
+    levels.forEach(function (L) {
+      if (L.y < lo || L.y > hi) return;
+      var strong = hiLv && revealed && (L.n === "PDC" || L.n === "\u2212Put");
+      var col = strong ? "#e3b341" : L.solid ? "#6e7681" : "#30363d";
+      parts.push('<line x1="' + padL + '" x2="' + (padL + plotW) + '" y1="' + yAt(L.y) + '" y2="' + yAt(L.y) + '" stroke="' + col + '" stroke-width="' + (strong ? 2.4 : L.solid ? 1.4 : 1) + '"' + (L.solid || strong ? "" : ' stroke-dasharray="5 4"') + "/>");
+      parts.push('<text x="' + (padL + plotW + 6) + '" y="' + (yAt(L.y) + 3) + '" fill="' + (strong ? "#e3b341" : "#8b949e") + '" font-size="11" font-family="system-ui,sans-serif">' + esc(L.n + (strong ? (L.n === "PDC" ? " \u00b7 take" : " \u00b7 take") : "")) + "</text>");
+    });
+    for (var t = 0; t < 5; t++) {
+      var tv = hi - ((hi - lo) * t) / 4;
+      parts.push('<text x="' + (padL - 6) + '" y="' + (yAt(tv) + 3) + '" text-anchor="end" fill="#8b949e" font-size="11" font-family="system-ui,sans-serif">' + esc(fmt(tv)) + "</text>");
+    }
+    /* stacked-trend shading before the fin (question 1) */
+    var marks = revealed ? vomyMarksFor(qid, day, ex) : [];
+    if (revealed && qid === "v01") {
+      var s0 = ex.P;
+      while (s0 - 1 >= w.start && vomyStacked(day.bars[s0 - 1], ex.dir)) s0 -= 1;
+      parts.push('<rect x="' + (xAt(s0) - slot / 2) + '" y="' + padT + '" width="' + (slot * (ex.P - s0 + 1)) + '" height="' + plotH + '" fill="rgba(63,185,80,0.10)"/>');
+      parts.push('<text x="' + (xAt(s0) - slot / 2 + 3) + '" y="' + (padT + 12) + '" fill="#56d364" font-size="11" font-weight="700" font-family="system-ui,sans-serif">' + esc(bear ? "stacked: 8 > 13 > 21 > 34 > 48" : "stacked: 8 < 13 < 21 < 34 < 48") + "</text>");
+    }
+    var decX = xAt(cut);
+    parts.push('<line x1="' + decX + '" x2="' + decX + '" y1="' + padT + '" y2="' + (padT + plotH) + '" stroke="#6e7681" stroke-width="1.2" stroke-dasharray="3 3"/>');
+    function poly(key) {
+      var pts = [];
+      for (var k = w.start; k <= last; k++) pts.push(xAt(k).toFixed(1) + "," + yAt(day.bars[k][key]).toFixed(1));
+      return pts.join(" ");
+    }
+    parts.push('<polyline points="' + poly("e48") + '" fill="none" stroke="#f0883e" stroke-width="3" stroke-linejoin="round"/>');
+    parts.push('<polyline points="' + poly("e34") + '" fill="none" stroke="#58a6ff" stroke-width="1.5" stroke-linejoin="round"/>');
+    parts.push('<polyline points="' + poly("e21") + '" fill="none" stroke="#3fb950" stroke-width="1.6" stroke-linejoin="round"/>');
+    parts.push('<polyline points="' + poly("e13") + '" fill="none" stroke="#d2a8ff" stroke-width="2.2" stroke-dasharray="6 3" stroke-linejoin="round"/>');
+    parts.push('<polyline points="' + poly("e8") + '" fill="none" stroke="#56d364" stroke-width="2.2" stroke-linejoin="round"/>');
+    var markAt = {};
+    marks.forEach(function (m) { markAt[m.i] = m; });
+    for (i = w.start; i <= last; i++) {
+      var b = day.bars[i], up = b.c >= b.o, x = xAt(i);
+      var stroke = up ? "#3fb950" : "#f85149", fill = up ? "#16351f" : "#3d1618";
+      var mk = markAt[i];
+      if (mk) parts.push('<rect x="' + (x - bodyW) + '" y="' + padT + '" width="' + (bodyW * 2) + '" height="' + plotH + '" fill="' + (mk.no ? "rgba(248,81,73,0.14)" : "rgba(210,153,34,0.16)") + '"/>');
+      var yt = yAt(Math.max(b.o, b.c)), yb = yAt(Math.min(b.o, b.c));
+      parts.push('<line x1="' + x + '" x2="' + x + '" y1="' + yAt(b.h) + '" y2="' + yAt(b.l) + '" stroke="' + stroke + '" stroke-width="' + (mk ? 2.4 : 1.5) + '"/>');
+      parts.push('<rect x="' + (x - bodyW / 2) + '" y="' + yt + '" width="' + bodyW + '" height="' + Math.max(1.6, yb - yt) + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (mk ? 2 : 1.2) + '"/>');
+    }
+    /* numbered badges, staggered so neighbours never overlap */
+    var lastX = -99, tier = 0;
+    marks.forEach(function (m) {
+      var b = day.bars[m.i], x = xAt(m.i);
+      tier = x - lastX < 22 ? (tier + 1) % 3 : 0;
+      lastX = x;
+      var above = bear;
+      if (m.no) above = !bear;
+      var ext = above ? yAt(b.h) : yAt(b.l);
+      var off = 14 + tier * 16;
+      var cy = above ? ext - off : ext + off;
+      cy = Math.max(padT + 8, Math.min(padT + plotH - 8, cy));
+      var col = m.no ? "#f85149" : "#e3b341";
+      parts.push('<line x1="' + x + '" x2="' + x + '" y1="' + (above ? cy + 7 : cy - 7) + '" y2="' + ext + '" stroke="' + col + '" stroke-width="1.3"/>');
+      parts.push('<circle cx="' + x + '" cy="' + cy + '" r="7.5" fill="' + (m.no ? "#3d1618" : "#2a2410") + '" stroke="' + col + '" stroke-width="1.6"/>');
+      parts.push('<text x="' + x + '" y="' + (cy + 3.6) + '" text-anchor="middle" fill="' + col + '" font-size="10.5" font-weight="800" font-family="system-ui,sans-serif">' + (m.no ? "\u00d7" : m.n) + "</text>");
+    });
+    /* question 5: the risk line sits on the 13 at the retest; question 4: the entry arrow */
+    if (revealed && qid === "v05") {
+      var rb = day.bars[ex.R];
+      var ry = yAt(rb.e13);
+      parts.push('<line x1="' + (xAt(ex.R) - slot * 2.5) + '" x2="' + (xAt(ex.R) + slot * 4) + '" y1="' + ry + '" y2="' + ry + '" stroke="#f85149" stroke-width="2.4"/>');
+      parts.push('<text x="' + (xAt(ex.R) + slot * 4 + 4) + '" y="' + (ry + 4) + '" fill="#f85149" font-size="11" font-weight="700" font-family="system-ui,sans-serif">' + esc(bear ? "risk: the 13 (close above = out)" : "risk: the 13 (close below = out)") + "</text>");
+    }
+    if (revealed && qid === "v04") {
+      var pbb = day.bars[ex.PB], ax = xAt(ex.PB), ay = bear ? yAt(pbb.h) : yAt(pbb.l);
+      parts.push('<polygon points="' + ax + "," + ay + " " + (ax - 7) + "," + (ay + (bear ? -12 : 12)) + " " + (ax + 7) + "," + (ay + (bear ? -12 : 12)) + '" fill="' + (bear ? "#f85149" : "#3fb950") + '" stroke="#e6edf3" stroke-width="1"/>');
+    }
+    /* legend */
+    var lg = [["8", "#56d364"], ["13", "#d2a8ff"], ["21", "#3fb950"], ["34", "#58a6ff"], ["48", "#f0883e"]];
+    lg.forEach(function (it, k) {
+      parts.push('<rect x="' + (padL + k * 46) + '" y="8" width="14" height="4" fill="' + it[1] + '"/>');
+      parts.push('<text x="' + (padL + k * 46 + 18) + '" y="14" fill="' + it[1] + '" font-size="11" font-weight="700" font-family="system-ui,sans-serif">' + it[0] + "</text>");
+    });
+    parts.push("</svg>");
+    return parts.join("");
+  }
+
+  function vomyChartHtml(q, revealed) {
+    var ex = vomyExFor(q);
+    if (!ex) return "";
+    var day = dayById(ex.day);
+    if (!day) return "";
+    var cut = vomyCutBar(q.id, ex);
+    var html = '<div class="chart">' + vomyChartSvg(day, ex, q.id, revealed);
+    html += '<div class="caption">' + esc(day.name) + " \u00b7 " + esc(fmtPT(day.bars[Math.min(cut, day.bars.length - 1)].tmin)) + " \u00b7 real " + (ex.dir === -1 ? "bearish Vomy" : "inverse Vomy") + " from the day pool \u00b7 chart stops at the dashed line" + (revealed ? ", then the next bars" : "") + "</div>";
+    if (revealed) {
+      var marks = vomyMarksFor(q.id, day, ex);
+      if (marks.length) {
+        html += '<ol class="vy-key">';
+        marks.forEach(function (m) {
+          html += "<li" + (m.no ? ' class="no"' : "") + "><b>" + (m.no ? "\u00d7" : m.n) + "</b> " + esc(m.t) + "</li>";
+        });
+        html += "</ol>";
+      }
+      if (q.id === "v05") html += '<p class="vy-line">Early entry on the retest. Risk is the 13 (or the level above it). A close back through it means get out and reevaluate.</p>';
+      if (q.id === "v07") html += '<p class="vy-line">Named profit takes on the downside: the previous close and the put trigger. Lines are marked in gold.</p>';
+      if (q.id === "v04") html += '<p class="vy-line">After a confirmed close beyond the 48, wait for the next pullback. Do not enter on the break itself.</p>';
+    }
+    html += "</div>";
+    return html;
+  }
+
+  function vomyStats() {
+    var V = vomyState(), by = {};
+    (V.logs || []).forEach(function (l) {
+      if (!l || !l.id) return;
+      if (!by[l.id]) by[l.id] = { n: 0, miss: 0 };
+      by[l.id].n += 1;
+      if (!l.correct) by[l.id].miss += 1;
+    });
+    return by;
+  }
+
+  /* Weakest concept first: most misses, then highest miss rate; untouched questions after. */
+  function vomyOrder() {
+    var by = vomyStats();
+    var ids = VOMY_EXAM.map(function (q) { return q.id; });
+    ids.sort(function (a, b) {
+      var A = by[a] || { n: 0, miss: 0 }, B = by[b] || { n: 0, miss: 0 };
+      if (B.miss !== A.miss) return B.miss - A.miss;
+      var ra = A.n ? A.miss / A.n : 0, rb = B.n ? B.miss / B.n : 0;
+      if (rb !== ra) return rb - ra;
+      return a < b ? -1 : 1;
+    });
+    return ids;
+  }
+
+  function vomyWeakLine() {
+    var by = vomyStats(), rows = [];
+    Object.keys(by).forEach(function (id) { if (by[id].miss) rows.push({ id: id, miss: by[id].miss, n: by[id].n }); });
+    rows.sort(function (a, b) { return b.miss - a.miss || b.miss / b.n - a.miss / a.n; });
+    if (!rows.length) return "";
+    return rows.slice(0, 2).map(function (r) { return (VOMY_CONCEPT[r.id] || r.id) + " (" + r.miss + " miss" + (r.miss > 1 ? "es" : "") + " of " + r.n + ")"; }).join("; ");
   }
 
   /* ---------- Multi-timeframe: hourly ribbon read (thesis check, not a hard skip) ---------- */
@@ -6543,6 +6841,12 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       render();
     });
     hook("vomy-start", function () { startVomy(true); render(); });
+    hook("vomy-redo", function () {
+      var vs = vomyState().session;
+      var only = vs && vs.answers ? vs.answers.filter(function (a) { return !a.correct; }).map(function (a) { return a.id; }) : [];
+      startVomy({ only: only });
+      render();
+    });
     hook("vomy-next", function () { vomyNext(); });
     hook("vomy-back", function () { vomyLeave(); });
     var vbtns = document.querySelectorAll("[data-vomy]");
@@ -6778,6 +7082,15 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     vomyNext: vomyNext,
     vomyState: vomyState,
     VOMY_EXAM: VOMY_EXAM,
+    VOMY_EX: VOMY_EX,
+    vomyChartSvg: vomyChartSvg,
+    vomyChartHtml: vomyChartHtml,
+    vomyExFor: vomyExFor,
+    vomyMarksFor: vomyMarksFor,
+    vomyOrder: vomyOrder,
+    vomyWeakLine: vomyWeakLine,
+    vomyStacked: vomyStacked,
+    startVomyOnly: function (ids) { startVomy({ only: ids }); render(); },
     startMtf: function (force) { startMtf(!!force); render(); },
     mtfOpen: function (id) {
       var day = dayById(id);
