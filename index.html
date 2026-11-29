@@ -80,6 +80,14 @@ body {
 .vy-key b { display: inline-block; min-width: 20px; height: 20px; line-height: 18px; text-align: center; border-radius: 50%; border: 1.5px solid #e3b341; background: #2a2410; color: #e3b341; font-size: 11px; margin-right: 6px; }
 .vy-key li.no b { border-color: #f85149; background: #3d1618; color: #f85149; }
 .vy-line { margin: 4px 0 10px; font-size: 14px; font-weight: 650; color: #e6edf3; line-height: 1.35; }
+.cert { border: 2px solid #e3b341; border-radius: 12px; padding: 14px; margin: 12px 0; background: #1d1a0d; }
+.cert-top { letter-spacing: 3px; font-weight: 800; color: #e3b341; font-size: 12px; }
+.cert h2 { margin: 6px 0 8px; }
+.lv-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.lv-form label { display: flex; flex-direction: column; font-size: 12px; color: #8b949e; gap: 3px; min-width: 0; }
+.lv-form input, .lv-form select, #lv-paste { background: #0d1117; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; padding: 8px; font-size: 14px; width: 100%; box-sizing: border-box; min-width: 0; }
+.stage a { color: #58a6ff; }
+#lv-paste { width: 100%; box-sizing: border-box; font-family: monospace; font-size: 12px; }
 .chip.neither { background: #2a2410; color: #e3b341; border-color: #6b5a1a; }
 .prompt {
   font-size: 17px;
@@ -2343,6 +2351,8 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       manage: emptyManage(),
       vomy: emptyVomy(),
       mtf: emptyMtf(),
+      grad: emptyGrad(),
+      live: emptyLive(),
       review: emptyReview()
     };
   }
@@ -2449,7 +2459,9 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
         replay: migrateReplay(p.replay),
         manage: migrateManage(p.manage),
         vomy: migrateVomy(p.vomy),
-        mtf: migrateMtf(p.mtf)
+        mtf: migrateMtf(p.mtf),
+        grad: migrateGrad(p.grad),
+        live: migrateLive(p.live)
       });
       s.review = migrateReview(p.review, s);
       return s;
@@ -3828,11 +3840,16 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
   }
 
   /* ---------- app state ---------- */
-  var ALL = loadScenarios(window.SATY_PACK);
-  var DAYS = loadDays(window.SATY_DAYS || "");
+  var ALL_FULL = loadScenarios(window.SATY_PACK);
+  var DAYS_FULL = loadDays(window.SATY_DAYS || "");
+  var ALL = ALL_FULL;
+  var DAYS = DAYS_FULL;
   var save = loadSave();
   var ui = {
     view: "play", /* play | learn */
+    gradScreen: "hub",
+    liveDate: null,
+    liveMsg: "",
     phase: "ask", /* ask | feedback | lesson */
     skill: "fresh-pull",
     focus: false,
@@ -4324,8 +4341,10 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     var lines = [];
     lines.push("Saty Spotter progress");
     lines.push("Answered " + n + "  ·  overall " + pct(ok, n) + (last.length ? "  ·  last " + last.length + ": " + pct(lastOk, last.length) : ""));
-    lines.push("Charts seen " + seenN + " of " + ALL.length);
+    var heldN = save.grad && save.grad.held && save.grad.held.charts ? save.grad.held.charts.length : 0;
+    lines.push("Charts seen " + seenN + " of " + ALL_FULL.length + (heldN ? " (" + heldN + " held back for the final exam)" : ""));
     lines.push("Median time " + fmtSecs(median(times)) + "  ·  streak " + (save.streak || 0) + " (best " + (save.bestStreak || 0) + ")");
+    readinessLines().forEach(function (l) { lines.push(l); });
     lines.push("");
     lines.push("Skills");
     SKILL_DEFS.forEach(function (def) {
@@ -4399,7 +4418,7 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     } else {
       var uniqN = 0, seenIds = {};
       (RP.days || []).forEach(function (d) { if (d && d.id && !seenIds[d.id]) { seenIds[d.id] = true; uniqN += 1; } });
-      lines.push("Days finished: " + RP.finished + "  ·  unique " + uniqN + " of " + DAYS.length + "  ·  unseen " + Math.max(0, DAYS.length - uniqN) + "  ·  review due " + replayDueDays().length + "  ·  on-time entries " + RP.onTime + "  ·  missed setups " + RP.missed + "  ·  false takes " + RP.falseTakes);
+      lines.push("Days finished: " + RP.finished + "  ·  unique " + uniqN + " of " + DAYS.length + (DAYS_FULL.length > DAYS.length ? " practice days (" + (DAYS_FULL.length - DAYS.length) + " held back for the exam)" : "") + "  ·  unseen " + Math.max(0, DAYS.length - uniqN) + "  ·  review due " + replayDueDays().length + "  ·  on-time entries " + RP.onTime + "  ·  missed setups " + RP.missed + "  ·  false takes " + RP.falseTakes);
       if (RP.waitsN) lines.push("Wait accuracy on no-trade bars: " + pct(RP.waitsOk, RP.waitsN) + " (" + RP.waitsOk + "/" + RP.waitsN + ")");
     }
     var MG = save.manage || emptyManage();
@@ -6524,6 +6543,7 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     html += '<button type="button" class="opt tone-long" id="btn-notrade">Trade or no trade?</button>';
     html += '<button type="button" class="opt ' + (nudge && nudge.id === "manage" ? "tone-long" : "tone-none") + '" id="btn-manage">Manage the trade' + (nudge && nudge.id === "manage" ? " · try this" : "") + "</button>";
     html += '<button type="button" class="opt ' + (nudge && nudge.id === "vomy" ? "tone-long" : "tone-none") + '" id="btn-vomy">Vomy drill' + (nudge && nudge.id === "vomy" ? " · try this" : "") + "</button>";
+    html += '<button type="button" class="opt ' + (gradState().why.passedAt ? "tone-none" : "tone-long") + '" id="btn-grad">Graduation: understanding check, final exam, live practice' + (gradState().gradAt ? " · graduated" : "") + "</button>";
     html += '<button type="button" class="opt ' + (nudge && nudge.id === "mtf" ? "tone-long" : "tone-none") + '" id="btn-mtf">Hourly ribbon' + (nudge && nudge.id === "mtf" ? " · try this" : "") + "</button>";
     html += '<button type="button" class="opt tone-none" id="btn-exam">Saty answer key</button>';
     html += "<h2>The checklist</h2>";
@@ -6590,6 +6610,14 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       }()) +
       '<div class="strip" id="strip">' + (ui.view === "trade"
         ? "Level 2 · Trade it"
+        : ui.view === "why"
+        ? "Graduation · understanding check"
+        : ui.view === "grad"
+        ? ((gradState().session && ui.gradScreen === "exam" && gradState().session.phase !== "result") ? "Final exam · timed · held-out charts only" : "Graduation · understanding, final exam, live")
+        : ui.view === "live"
+        ? "Live practice · log, then grade after the close"
+        : ui.view === "golive"
+        ? "Going live · TradingView, alerts, risk rules"
         : ui.view === "replay"
         ? ((replayState().session && replayState().session.review) ? "Day replay · review" : "Day replay · full regular session")
         : ui.view === "manage"
@@ -6640,6 +6668,13 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     if (ui.view === "mtf") {
       root.innerHTML = header + renderMtf();
       bind();
+      return;
+    }
+
+    if (ui.view === "why" || ui.view === "grad" || ui.view === "live" || ui.view === "golive") {
+      root.innerHTML = header + (ui.view === "why" ? renderWhy() : ui.view === "grad" ? renderGrad() : ui.view === "live" ? renderLive() : renderGoLive());
+      bind();
+      gradBind();
       return;
     }
 
@@ -6832,6 +6867,14 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     });
     hook("mg-start", function () { manageStart(true); render(); });
     hook("mg-back", function () { manageLeave(); });
+    hook("btn-grad", function () {
+      clearAuto();
+      clearSpeed();
+      clearL2Timer();
+      ui.view = "grad";
+      ui.gradScreen = "hub";
+      render();
+    });
     hook("btn-vomy", function () {
       clearAuto();
       clearSpeed();
@@ -6964,12 +7007,1740 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     render();
   }
 
+  /* ---------- Graduation: held-out set, understanding check, final exam, live practice ---------- */
+  var GRAD_CFG = {
+    whyN: 12, whyPass: 10,
+    examTrades: 6, examFlats: 8, chartSecs: 50, barSecs: 15,
+    lossLimitR: 2.5, processMin: 0.85, missMax: 0.30, falseMax: 1, ntTakeMax: 0.15, minDecisions: 8, needPasses: 2,
+    heldTrades: 24, heldFlats: 32, heldDays: 14
+  };
+  var GRAD_FLAT_KEYS = ["hold", "twist", "fade", "stale", "late", "inside"];
+
+  function emptyGrad() {
+    return {
+      v: 1,
+      held: null,
+      why: { best: 0, last: null, passedAt: null, attempts: [], logs: [], session: null },
+      exams: [],
+      used: { c: {}, d: {} },
+      session: null,
+      gradAt: null
+    };
+  }
+
+  function migrateGrad(raw) {
+    var d = emptyGrad();
+    if (!raw || typeof raw !== "object") return d;
+    if (raw.held && Array.isArray(raw.held.charts)) d.held = { charts: raw.held.charts.slice(), days: Array.isArray(raw.held.days) ? raw.held.days.slice() : [], at: Number(raw.held.at) || 0 };
+    if (raw.why && typeof raw.why === "object") {
+      d.why.best = Number(raw.why.best) || 0;
+      d.why.last = raw.why.last && typeof raw.why.last === "object" ? raw.why.last : null;
+      d.why.passedAt = Number(raw.why.passedAt) || null;
+      d.why.attempts = Array.isArray(raw.why.attempts) ? raw.why.attempts : [];
+      d.why.logs = Array.isArray(raw.why.logs) ? raw.why.logs : [];
+      d.why.session = raw.why.session && typeof raw.why.session === "object" ? raw.why.session : null;
+    }
+    d.exams = Array.isArray(raw.exams) ? raw.exams : [];
+    if (raw.used && typeof raw.used === "object") d.used = { c: raw.used.c && typeof raw.used.c === "object" ? raw.used.c : {}, d: raw.used.d && typeof raw.used.d === "object" ? raw.used.d : {} };
+    d.session = raw.session && typeof raw.session === "object" ? raw.session : null;
+    d.gradAt = Number(raw.gradAt) || null;
+    return d;
+  }
+
+  function emptyLive() { return { days: {} }; }
+
+  function migrateLive(raw) {
+    var d = emptyLive();
+    if (raw && typeof raw === "object" && raw.days && typeof raw.days === "object") d.days = raw.days;
+    return d;
+  }
+
+  function gradState() {
+    if (!save.grad) save.grad = emptyGrad();
+    return save.grad;
+  }
+
+  function liveState() {
+    if (!save.live) save.live = emptyLive();
+    return save.live;
+  }
+
+  function gradHash(str) {
+    var h = 2166136261, i;
+    for (i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+
+  function gradSeenIds() {
+    var o = {};
+    function add(id) { if (id) o[id] = 1; }
+    Object.keys(save.lastSeen || {}).forEach(add);
+    (save.shown || []).forEach(add);
+    (save.seen || []).forEach(add);
+    (save.logs || []).forEach(function (l) { if (l) add(l.id); });
+    (save.charts || []).forEach(function (c) { add(typeof c === "string" ? c : c && c.id); });
+    (save.misses || []).forEach(function (c) { add(typeof c === "string" ? c : c && c.id); });
+    ((save.session && save.session.ids) || []).forEach(add);
+    if (save.l2) {
+      (save.l2.trades || []).forEach(function (t) { if (t) add(t.id); });
+      ((save.l2.session && save.l2.session.ids) || []).forEach(add);
+    }
+    if (save.manage) {
+      (save.manage.logs || []).forEach(function (l) { if (l) add(l.id); });
+      if (save.manage.session) add(save.manage.session.id);
+    }
+    if (save.aside) (save.aside.logs || []).forEach(function (l) { if (l) add(l.id); });
+    (save.flags || []).forEach(function (f) { if (f) add(f.id); });
+    if (save.review && save.review.items) Object.keys(save.review.items).forEach(function (k) { add(String(k).split(":")[0]); });
+    return o;
+  }
+
+  function gradSeenDays() {
+    var o = {};
+    ((save.replay && save.replay.days) || []).forEach(function (d) { if (d) o[d.id] = 1; });
+    if (save.replay && save.replay.session) o[save.replay.session.id] = 1;
+    if (save.mtf) {
+      (save.mtf.logs || []).forEach(function (l) { if (l) o[l.id] = 1; });
+      if (save.mtf.session) o[save.mtf.session.id] = 1;
+    }
+    (VOMY_EX || []).forEach(function (e) { o[e[0]] = 1; });
+    return o;
+  }
+
+  function gradChartClass(s) {
+    var setup = l2SetupOf(s);
+    if (setup.action !== "N") return setup.kind === "gg" ? "gg" : "tr";
+    var r = asideReason(s);
+    return GRAD_FLAT_KEYS.indexOf(r) >= 0 ? "nt-" + r : "nt-other";
+  }
+
+  function gradBuildHeld() {
+    var seen = gradSeenIds();
+    var cand = ALL_FULL.filter(function (s) { return !seen[s.id] && !LOOK_PAIRS[s.id]; });
+    var groups = {};
+    cand.forEach(function (s) {
+      var k = gradChartClass(s);
+      (groups[k] = groups[k] || []).push(s);
+    });
+    Object.keys(groups).forEach(function (k) { groups[k].sort(function (a, b) { return gradHash(a.id) - gradHash(b.id); }); });
+    var quota = { gg: 12, tr: 12, "nt-hold": 6, "nt-twist": 6, "nt-fade": 6, "nt-stale": 6, "nt-late": 4, "nt-inside": 4 };
+    var picked = [], pickedSet = {};
+    Object.keys(quota).forEach(function (k) {
+      (groups[k] || []).slice(0, quota[k]).forEach(function (s) { picked.push(s.id); pickedSet[s.id] = 1; });
+    });
+    /* never take more than about a third of what is still unseen, so practice keeps fresh charts */
+    var cap = Math.max(12, Math.floor(cand.length * 0.4));
+    if (picked.length > cap) picked = picked.slice(0, cap);
+    var dseen = gradSeenDays();
+    var dc = DAYS_FULL.filter(function (d) { return !dseen[d.id]; });
+    dc.sort(function (a, b) { return gradHash(a.id) - gradHash(b.id); });
+    var takes = dc.filter(function (d) { return d.takeN; }).slice(0, 8);
+    var flats = dc.filter(function (d) { return !d.takeN; }).slice(0, 6);
+    return { charts: picked, days: takes.concat(flats).map(function (d) { return d.id; }), at: Date.now() };
+  }
+
+  /* Called once at startup: fixes the held-out set (from what has NOT been shown yet) and narrows the practice pools. */
+  function gradInit() {
+    var g = gradState();
+    var okIds = g.held && g.held.charts && g.held.charts.length && g.held.charts.every(function (id) { return !!byId(ALL_FULL, id); });
+    if (!okIds) {
+      g.held = gradBuildHeld();
+      writeSave(save);
+    }
+    var hc = {}, hd = {};
+    g.held.charts.forEach(function (id) { hc[id] = 1; });
+    (g.held.days || []).forEach(function (id) { hd[id] = 1; });
+    ALL = ALL_FULL.filter(function (s) { return !hc[s.id]; });
+    DAYS = DAYS_FULL.filter(function (d) { return !hd[d.id]; });
+  }
+
+  function gradHeldCharts() {
+    var g = gradState();
+    return ((g.held && g.held.charts) || []).map(function (id) { return byId(ALL_FULL, id); }).filter(Boolean);
+  }
+
+  function gradHeldDays() {
+    var g = gradState();
+    return ((g.held && g.held.days) || []).map(function (id) {
+      for (var i = 0; i < DAYS_FULL.length; i++) if (DAYS_FULL[i].id === id) return DAYS_FULL[i];
+      return null;
+    }).filter(Boolean);
+  }
+
+  function gradDayFull(id) {
+    for (var i = 0; i < DAYS_FULL.length; i++) if (DAYS_FULL[i].id === id) return DAYS_FULL[i];
+    return null;
+  }
+
+  /* ---------- Live classifier: the same taught rules as the independent labeler, run on any 30 bars ---------- */
+  function lcRibbon(b) {
+    if (b.e8 > b.e21 && b.e21 > b.e34) return "long";
+    if (b.e8 < b.e21 && b.e21 < b.e34) return "short";
+    return "twist";
+  }
+
+  function lcBreak(bars, lv, side) {
+    var level = side === "long" ? lv.pTrig : lv.mTrig;
+    var last = null, j, c, prev;
+    for (j = 1; j < N_VIS; j++) {
+      prev = bars[j - 1].c;
+      c = bars[j].c;
+      if (side === "long" && prev <= level && level < c) last = j;
+      if (side === "short" && prev >= level && level > c) last = j;
+      if (last !== null) {
+        if (side === "long" && c < level) last = null;
+        if (side === "short" && c > level) last = null;
+      }
+    }
+    if (last === null) {
+      var c0 = bars[0].c, still = true;
+      if (side === "long" && c0 > level) {
+        for (j = 0; j < N_VIS; j++) if (bars[j].c < level) { still = false; break; }
+        if (still) last = 0;
+      } else if (side === "short" && c0 < level) {
+        for (j = 0; j < N_VIS; j++) if (bars[j].c > level) { still = false; break; }
+        if (still) last = 0;
+      }
+    }
+    return last;
+  }
+
+  function lcCurrentBreak(bars, lv) {
+    var lg = lcBreak(bars, lv, "long"), sh = lcBreak(bars, lv, "short");
+    if (lg === null && sh === null) return { side: null, i: null };
+    if (lg === null) return { side: "short", i: sh };
+    if (sh === null) return { side: "long", i: lg };
+    return sh >= lg ? { side: "short", i: sh } : { side: "long", i: lg };
+  }
+
+  function lcTagged(bars, lv, side, start, which) {
+    var level = side === "long" ? (which === "382" ? lv.p382 : lv.p618) : (which === "382" ? lv.m382 : lv.m618);
+    for (var j = start; j < N_VIS; j++) {
+      if (side === "long" ? bars[j].h >= level : bars[j].l <= level) return j;
+    }
+    return null;
+  }
+
+  function lcTouches(b, lv, side) {
+    var pad = 0.5;
+    var trig = side === "long" ? lv.pTrig : lv.mTrig;
+    var hi = Math.max(b.e8, b.e21, b.e34), lo = Math.min(b.e8, b.e21, b.e34);
+    if (side === "long") return b.l <= hi + pad || b.l <= trig + pad;
+    return b.h >= lo - pad || b.h >= trig - pad;
+  }
+
+  function lcImpulse(b, lv, side) {
+    var pad = 0.5;
+    var hi = Math.max(b.e8, b.e21, b.e34), lo = Math.min(b.e8, b.e21, b.e34);
+    var mid = (b.h + b.l) / 2, reached, spans, closedAtGate;
+    if (side === "long") {
+      reached = b.l <= hi + pad || b.l <= lv.pTrig + pad;
+      spans = b.h >= lv.p382 && reached;
+      closedAtGate = b.c >= mid;
+    } else {
+      reached = b.h >= lo - pad || b.h >= lv.mTrig - pad;
+      spans = b.l <= lv.m382 && reached;
+      closedAtGate = b.c <= mid;
+    }
+    return spans && closedAtGate;
+  }
+
+  /* bars: exactly N_VIS bars with e8/e21/e34, lv: levelsOf(pdc, atr). Returns the taught call at the LAST bar. */
+  function liveClassify(bars, lv) {
+    var last = bars[N_VIS - 1];
+    var ribbon = lcRibbon(last);
+    var br = lcCurrentBreak(bars, lv);
+    var tradeSide = ribbon === "twist" ? null : ribbon;
+    var start = br.i !== null ? br.i : 0;
+    var sideExt = tradeSide || br.side;
+    var full = sideExt === "short" ? last.c <= lv.m100 : sideExt === "long" ? last.c >= lv.p100 : (last.c >= lv.p100 || last.c <= lv.m100);
+    var inside = last.c >= lv.mTrig && last.c <= lv.pTrig;
+    var tag382 = false, tag618 = false, pull = false, held = false, ago = null;
+    if (br.side !== null && br.i !== null) {
+      ago = (N_VIS - 1) - br.i;
+      var t382 = lcTagged(bars, lv, br.side, start, "382");
+      tag382 = t382 !== null;
+      tag618 = lcTagged(bars, lv, br.side, start, "618") !== null;
+      if (t382 !== null) {
+        var trig = br.side === "long" ? lv.pTrig : lv.mTrig;
+        var begin = Math.max(start + 1, t382);
+        for (var j = begin; j < N_VIS; j++) {
+          var bj = bars[j];
+          if (!lcTouches(bj, lv, br.side)) continue;
+          if (j === t382 && lcImpulse(bj, lv, br.side)) continue;
+          pull = true;
+          break;
+        }
+        held = br.side === "long" ? (last.c >= trig && last.c >= last.e8 - 0.25) : (last.c <= trig && last.c <= last.e8 + 0.25);
+      }
+    }
+    var prev = bars[N_VIS - 2];
+    var prevStacked = (prev.e8 > prev.e21 && prev.e21 > prev.e34) || (prev.e8 < prev.e21 && prev.e21 < prev.e34);
+    var tangled = !prevStacked;
+    function out(look, gg, action, kind, reason) {
+      return { ribbon: ribbon, breakSide: br.side, breakI: br.i, ago: ago, tag382: tag382, tag618: tag618, full: full, inside: inside, pull: pull, held: held, look: look, gg: gg, action: action, kind: kind, reason: reason };
+    }
+    var act = tradeSide === "long" ? "L" : "S";
+    if (ribbon === "twist") return out("N", "N", "N", "tw", "twisted ribbon");
+    if (br.side !== null && tradeSide !== null && br.side !== tradeSide) return out("N", "N", "N", "dg", "ribbon against the break");
+    if (full) return out("N", "N", "N", "ex", "already at 1 ATR");
+    if (br.side === null || tradeSide === null) return out("N", "N", "N", inside ? "in" : "tw", inside ? "inside the triggers" : "no trigger break");
+    if (tag618) return out("N", "N", "N", "st", "61.8 already tagged");
+    var ggOk = tag382 && pull && held && !tag618 && !full;
+    if (ggOk && ago !== null && ago <= FRESH_BARS - 1) ggOk = false;
+    if (ggOk && tangled) return out("N", "N", "N", "ch", "no clear trend");
+    if (ggOk) return out("P", "Y", act, "gg", "golden gate");
+    var fresh = ago !== null && ago <= FRESH_BARS - 1 && !pull;
+    if (fresh && (!tag382 || !pull) && tangled) return out("N", "N", "N", "ch", "no clear trend");
+    if (fresh && !tag382) return out("B", "N", act, "tr", "trigger break");
+    if (fresh && tag382 && !pull) return out("B", "N", act, "tr", "trigger break");
+    if (tag382 && (!pull || !held)) return out(pull ? "P" : "N", "N", "N", "nh", "did not hold the 8");
+    if (inside) return out("N", "N", "N", "in", "inside the triggers");
+    return out("N", "N", "N", "st", "old break, no usable pullback");
+  }
+
+  /* ---------- Understanding check: WHY the rule says what it says ---------- */
+  var WHY_LOOK = {
+    B: "Fresh break: the first close through the trigger just happened (last two bars), the ribbon agrees, and there is no pullback yet",
+    P: "Pullback after a break: 38.2 was tagged and price came back to the ribbon or the trigger, with 61.8 not yet tagged",
+    N1: "Neither: 61.8 was already tagged since the break, so the Golden Gate is done",
+    N2: "Neither: no fresh first close and no live pullback (inside the triggers, twisted, already at 1 ATR, did not hold, or an old break), and 61.8 not tagged"
+  };
+  var WHY_GG = {
+    Y: "Yes: 38.2 tagged, pulled back to the 8 (or recaptured the trigger), the close held on the 8’s side, and 61.8 not yet tagged",
+    HOLD: "No: it tagged 38.2 and pulled back, but the close did not hold on the 8’s side",
+    STALE: "No: 61.8 was already tagged since the break, so the Golden Gate is done",
+    NO382: "No: 38.2 was never tagged after the break"
+  };
+  var WHY_WICK = {
+    A: "A wick counts for the 38.2 and 61.8 tags. The trigger break and the Golden Gate hold are judged on the 15-minute close",
+    B: "Everything is judged on the close, including whether 38.2 was tagged",
+    C: "Everything counts on a wick, including the hold and the trigger break"
+  };
+  var WHY_CONFUSE = { twist: ["fade", "inside"], fade: ["twist", "stale"], hold: ["stale", "twist"], stale: ["hold", "inside"], inside: ["twist", "late"], late: ["stale", "inside"], other: ["twist", "stale"] };
+  var WHY_TOPIC = {
+    look: "fresh vs pullback vs Neither",
+    hold: "didn’t hold the 8",
+    twist: "twisted vs counter-trend",
+    fade: "twisted vs counter-trend",
+    gg: "the Golden Gate checks",
+    wick: "close vs wick",
+    stop: "the taught stop and first target"
+  };
+
+  function whyLookKey(s) {
+    var w = lookWant(s);
+    if (w === "B" || w === "P") return w;
+    return tagged618SinceBreak(s) ? "N1" : "N2";
+  }
+
+  function whyStopOpts(kind) {
+    var stop = kind === "gg" ? "a close back beyond the 8" : "a close back inside the trigger";
+    var other = kind === "gg" ? "a close back inside the trigger" : "a close back beyond the 8";
+    return {
+      right: "Stop: " + stop + ". First target: 61.8",
+      wrong: [
+        "Stop: " + other + ". First target: 61.8",
+        "Stop: " + stop + ". First target: 38.2 (the official first target)",
+        "Stop: the previous close. First target: 1 ATR"
+      ]
+    };
+  }
+
+  function whyTopicOfSlot(slot) {
+    if (slot.indexOf("look") === 0) return "look";
+    if (slot.indexOf("hold") === 0) return "hold";
+    if (slot === "twist") return "twist";
+    if (slot === "fade") return "fade";
+    if (slot.indexOf("gg") === 0) return "gg";
+    if (slot === "wick") return "wick";
+    return "stop";
+  }
+
+  function whyUsage(id) {
+    var n = 0;
+    (gradState().why.logs || []).forEach(function (l) { if (l && l.id === id) n += 1; });
+    return n;
+  }
+
+  function whyMissedBefore(topic) {
+    var n = 0;
+    (gradState().why.logs || []).forEach(function (l) { if (l && l.topic === topic && !l.correct) n += 1; });
+    return n;
+  }
+
+  function whyCands(slot) {
+    var pool = ALL.slice();
+    if (slot === "lookB") return pool.filter(function (s) { return lookWant(s) === "B" && l2SetupOf(s).action !== "N"; });
+    if (slot === "lookP") return pool.filter(function (s) { return lookWant(s) === "P" && l2SetupOf(s).action !== "N"; });
+    if (slot === "lookN1") return pool.filter(function (s) { return lookWant(s) === "N" && tagged618SinceBreak(s) && !atFullRange(s); });
+    if (slot === "lookN2") return pool.filter(function (s) { return lookWant(s) === "N" && !tagged618SinceBreak(s) && l2SetupOf(s).action === "N" && !!lookMarks(s).br; });
+    if (slot === "hold1" || slot === "hold2") return pool.filter(function (s) { return l2SetupOf(s).action === "N" && asideReason(s) === "hold"; });
+    if (slot === "twist") return pool.filter(function (s) { return l2SetupOf(s).action === "N" && asideReason(s) === "twist" && asideReasons(s).indexOf("fade") < 0; });
+    if (slot === "fade") return pool.filter(function (s) { return l2SetupOf(s).action === "N" && asideReason(s) === "fade"; });
+    if (slot === "ggY") return pool.filter(function (s) { return s.q3 === "Y" && l2SetupOf(s).action !== "N"; });
+    if (slot === "ggN") return pool.filter(function (s) { return l2SetupOf(s).action === "N" && asideReason(s) === "hold" && s.q3 !== "Y"; });
+    if (slot === "wick") return pool.filter(function (s) { return s.q3 === "Y" && l2SetupOf(s).action !== "N"; });
+    return pool.filter(function (s) { return l2SetupOf(s).action !== "N"; });
+  }
+
+  var WHY_SLOTS = ["lookB", "lookP", "lookN1", "lookN2", "hold1", "hold2", "twist", "fade", "ggY", "ggN", "wick", "stop"];
+
+  function whyPickChart(slot, taken, attemptNo) {
+    var c = whyCands(slot).filter(function (s) { return !taken[s.id]; });
+    if (!c.length) c = whyCands(slot);
+    c.sort(function (a, b) {
+      var ua = whyUsage(a.id), ub = whyUsage(b.id);
+      if (ua !== ub) return ua - ub;
+      return gradHash(a.id + ":" + attemptNo + slot) - gradHash(b.id + ":" + attemptNo + slot);
+    });
+    return c[0] || null;
+  }
+
+  function whyBuildItem(slot, s, attemptNo) {
+    var topic = whyTopicOfSlot(slot);
+    var q, right, wrongs = [], explainKey = slot;
+    if (slot.indexOf("look") === 0) {
+      q = "What are you looking at here, and why?";
+      var k = whyLookKey(s);
+      right = k;
+      wrongs = ["B", "P", "N1", "N2"].filter(function (x) { return x !== k; });
+      var opts = [k].concat(wrongs).map(function (x) { return { v: x, l: WHY_LOOK[x] }; });
+      return whyFinish(slot, s, topic, q, opts, k, attemptNo);
+    }
+    if (slot === "ggY" || slot === "ggN") {
+      q = "Is this a Golden Gate entry, and why?";
+      var gk = s.q3 === "Y" ? "Y" : (first618Tag(s) ? "STALE" : (asideReason(s) === "hold" ? "HOLD" : "NO382"));
+      var gopts = ["Y", "HOLD", "STALE", "NO382"].map(function (x) { return { v: x, l: WHY_GG[x] }; });
+      return whyFinish(slot, s, topic, q, gopts, gk, attemptNo);
+    }
+    if (slot === "wick") {
+      q = "On this chart, which rule decides whether the 38.2 tag and the hold count?";
+      return whyFinish(slot, s, topic, q, ["A", "B", "C"].map(function (x) { return { v: x, l: WHY_WICK[x] }; }), "A", attemptNo);
+    }
+    if (slot === "stop") {
+      var setup = l2SetupOf(s);
+      var so = whyStopOpts(setup.kind);
+      q = "This is a " + kindLabel(setup.kind, setup.action) + ". What is the taught first stop and first target?";
+      var sopts = [{ v: "R", l: so.right }].concat(so.wrong.map(function (t, i) { return { v: "W" + i, l: t }; }));
+      return whyFinish(slot, s, topic, q, sopts, "R", attemptNo);
+    }
+    /* stand-aside reasons: hold1, hold2, twist, fade */
+    var r = asideReason(s);
+    q = "No trade here. What is the main reason?";
+    var rs = [r].concat(WHY_CONFUSE[r] || WHY_CONFUSE.other).filter(function (x) { return x === r || asideReasons(s).indexOf(x) < 0; });
+    var ropts = rs.map(function (x) { return { v: x, l: asideLabel(x) }; });
+    return whyFinish(slot, s, topic, q, ropts, r, attemptNo);
+  }
+
+  function whyFinish(slot, s, topic, q, opts, want, attemptNo) {
+    opts = opts.slice().sort(function (a, b) { return gradHash(s.id + a.v + attemptNo) - gradHash(s.id + b.v + attemptNo); });
+    return { slot: slot, id: s.id, topic: topic, q: q, opts: opts, want: want };
+  }
+
+  function whyAttemptNo() { return (gradState().why.attempts || []).length + 1; }
+
+  function whyStart() {
+    var W = gradState().why;
+    var n = whyAttemptNo();
+    var taken = {}, items = [];
+    WHY_SLOTS.forEach(function (slot) {
+      var s = whyPickChart(slot, taken, n);
+      if (!s) return;
+      taken[s.id] = 1;
+      items.push(whyBuildItem(slot, s, n));
+    });
+    /* put his weakest topics first so a short session still hits them */
+    items.sort(function (a, b) {
+      var d = whyMissedBefore(b.topic) - whyMissedBefore(a.topic);
+      return d || (WHY_SLOTS.indexOf(a.slot) - WHY_SLOTS.indexOf(b.slot));
+    });
+    W.session = { items: items, i: 0, phase: "ask", pick: null, answers: [], n: n };
+    ui.view = "why";
+    writeSave(save);
+  }
+
+  function whyCur() {
+    var ses = gradState().why.session;
+    return ses && ses.items ? ses.items[ses.i] || null : null;
+  }
+
+  function whyAnswer(v) {
+    var W = gradState().why, ses = W.session, it = whyCur();
+    if (!ses || !it || ses.phase !== "ask") return;
+    var ok = v === it.want;
+    ses.pick = v;
+    ses.phase = "fb";
+    ses.answers.push({ slot: it.slot, id: it.id, topic: it.topic, pick: v, correct: ok });
+    W.logs = (W.logs || []).concat([{ id: it.id, slot: it.slot, topic: it.topic, correct: ok, at: Date.now() }]).slice(-300);
+    writeSave(save);
+    render();
+  }
+
+  function whyNext() {
+    var W = gradState().why, ses = W.session;
+    if (!ses) return;
+    if (ses.i + 1 >= ses.items.length) {
+      var ok = ses.answers.filter(function (a) { return a.correct; }).length;
+      var n = ses.items.length;
+      var pass = ok >= Math.min(GRAD_CFG.whyPass, n);
+      W.last = { ok: ok, n: n, at: Date.now(), pass: pass };
+      W.attempts = (W.attempts || []).concat([{ at: Date.now(), ok: ok, n: n, pass: pass }]);
+      if (ok > (W.best || 0)) W.best = ok;
+      if (pass && !W.passedAt) W.passedAt = Date.now();
+      ses.phase = "done";
+      writeSave(save);
+      render();
+      return;
+    }
+    ses.i += 1;
+    ses.phase = "ask";
+    ses.pick = null;
+    writeSave(save);
+    render();
+  }
+
+  function whyExplain(it, s) {
+    var t = it.slot;
+    if (t.indexOf("look") === 0) return lookDeciding(s);
+    if (t === "ggY") return "A Golden Gate needs all three: 38.2 tagged after the break, a pullback to the 8 (or a trigger recapture), and a hold on the close. 61.8 must not be tagged yet. " + setupWhy(s);
+    if (t === "ggN") return noTradeDetail(s);
+    if (t === "wick") return CLOSE_WICK_RULE;
+    if (t === "stop") return "On a Golden Gate the first stop is a close back beyond the 8. On a trigger entry it is a close back inside the trigger. The first official target is 61.8 (the Golden FIB); 38.2 is a scale, and 1 ATR is the ideal runner.";
+    return asideWhyLine(s);
+  }
+
+  /* Same bars and levels, drawn like a replay bar: no break / 38.2 / 8-touch labels, so the chart does not hand over the answer. */
+  function gradMask(s) {
+    var m = {}, k;
+    for (k in s) if (Object.prototype.hasOwnProperty.call(s, k)) m[k] = s[k];
+    m.replay = true;
+    return m;
+  }
+
+  function whyChartHtml(it, s, revealed) {
+    if (!revealed) {
+      var shown = N_VIS;
+      return '<div class="chart">' + drawChart(gradMask(s), shown, "fence", false) + '<div class="caption">' + esc(s.name) + " · " + esc(s.when) + " · PDC " + esc(fmt(s.levels.pdc)) + " · ATR " + esc(fmt(s.levels.atr)) + "</div></div>";
+    }
+    var q = it.slot.indexOf("look") === 0 ? "qlook" : (it.slot === "ggY" || it.slot === "ggN") ? "q3" : "qnt";
+    var got = q === "qnt" ? "N" : q === "q3" ? (s.q3 === "Y" ? "Y" : "N") : (lookWant(s));
+    var corr = buildQuestionCorrection(s, q, got);
+    return renderChart(s, "look", false, corr);
+  }
+
+  function renderWhy() {
+    var W = gradState().why, ses = W.session;
+    var html = '<div class="stage">';
+    if (!ses || !ses.items || !ses.items.length) {
+      html += "<h2>Understanding check</h2>";
+      html += '<p class="prompt">Twelve questions that ask <em>why</em>, each on a real chart. You need ' + GRAD_CFG.whyPass + " of " + GRAD_CFG.whyN + " to unlock the final exam. It covers Neither, didn’t hold the 8, twisted vs counter-trend, fresh vs pullback, the Golden Gate checks, close vs wick, and the taught stop and target.</p>";
+      if (W.last) html += '<p class="ran-cue">Last: ' + W.last.ok + "/" + W.last.n + (W.last.pass ? " · passed" : " · not yet") + " · best " + (W.best || 0) + "/" + GRAD_CFG.whyN + "</p>";
+      html += '<button type="button" class="opt tone-long" id="why-start">' + (W.last ? "Take it again (fresh charts)" : "Start") + "</button>";
+      html += '<button type="button" class="opt tone-none" id="gr-back">Back</button></div>';
+      return html;
+    }
+    if (ses.phase === "done") {
+      var ok = ses.answers.filter(function (a) { return a.correct; }).length;
+      var pass = W.last && W.last.pass && W.last.at === (W.attempts[W.attempts.length - 1] || {}).at;
+      html += "<h2>" + ok + " / " + ses.items.length + (ok >= GRAD_CFG.whyPass ? " · passed" : " · not yet") + "</h2>";
+      if (ok >= GRAD_CFG.whyPass) html += '<p class="verdict ok">You explained the rules, not just the answers. The final exam is unlocked.</p>';
+      else html += '<p class="verdict bad">You need ' + GRAD_CFG.whyPass + " of " + ses.items.length + ". Review the topics below, then retake with fresh charts.</p>";
+      var miss = {};
+      ses.answers.forEach(function (a) { if (!a.correct) miss[a.topic] = (miss[a.topic] || 0) + 1; });
+      var keys = Object.keys(miss);
+      if (keys.length) {
+        html += '<p class="ran-cue">Revisit: ' + keys.map(function (k) { return esc(WHY_TOPIC[k] || k) + " (" + miss[k] + ")"; }).join("; ") + "</p>";
+      }
+      html += '<button type="button" class="opt tone-long" id="why-start">Take it again (fresh charts)</button>';
+      if (ok >= GRAD_CFG.whyPass) html += '<button type="button" class="opt tone-long" id="gr-open-exam">Go to the final exam</button>';
+      html += '<button type="button" class="opt tone-none" id="gr-back">Back</button></div>';
+      return html;
+    }
+    var it = whyCur();
+    var s = it ? byId(ALL_FULL, it.id) : null;
+    if (!it || !s) {
+      html += '<p>Could not load this question.</p><button type="button" class="opt tone-none" id="why-next">Skip</button></div>';
+      return html;
+    }
+    html += '<p class="muted">Question ' + (ses.i + 1) + " of " + ses.items.length + "</p>";
+    html += whyChartHtml(it, s, ses.phase === "fb");
+    html += '<p class="prompt">' + esc(it.q) + "</p>";
+    if (ses.phase === "ask") {
+      html += '<div class="opts">';
+      it.opts.forEach(function (o) { html += '<button type="button" class="opt tone-none" data-why="' + esc(o.v) + '">' + esc(o.l) + "</button>"; });
+      html += "</div>";
+    } else {
+      var wantL = "";
+      it.opts.forEach(function (o) { if (o.v === it.want) wantL = o.l; });
+      var ok2 = ses.pick === it.want;
+      html += '<div class="verdict ' + (ok2 ? "ok" : "bad") + '">' + (ok2 ? "Yes. " : "Not quite. The answer is: ") + esc(wantL) + "</div>";
+      html += "<p>" + esc(whyExplain(it, s)) + "</p>";
+      html += '<button type="button" class="opt tone-none" id="why-next">' + (ses.i + 1 >= ses.items.length ? "See my result" : "Next") + "</button>";
+    }
+    html += '<button type="button" class="learn-link" id="gr-back" style="margin-top:12px">Leave</button></div>';
+    return html;
+  }
+
+  /* ---------- Final exam: held-out charts + a held-out day, scored like a prop evaluation ---------- */
+  var gradTimer = null;
+
+  function gradClear() { if (gradTimer) { clearInterval(gradTimer); gradTimer = null; } }
+
+  function examNo() { return (gradState().exams || []).length + 1; }
+
+  function examUnlocked() { return !!gradState().why.passedAt; }
+
+  function examPassDates() {
+    var seen = {}, out = [];
+    (gradState().exams || []).forEach(function (e) { if (e && e.pass && !seen[e.date]) { seen[e.date] = 1; out.push(e.date); } });
+    return out;
+  }
+
+  function simTrade(bars, start, entry, side, stopPx, tgtPx, opts) {
+    var cost = opts && opts.cost != null ? opts.cost : L2_COST;
+    var minRisk = opts && opts.minRisk != null ? opts.minRisk : 1;
+    var dir = side === "L" ? 1 : -1;
+    var exitPx = null, reason = "time", hitBar = bars.length - 1, i, b, hitStop, hitTgt;
+    for (i = start; i < bars.length; i++) {
+      b = bars[i];
+      hitStop = dir > 0 ? b.c <= stopPx : b.c >= stopPx;
+      hitTgt = dir > 0 ? b.h >= tgtPx : b.l <= tgtPx;
+      if (hitStop) { exitPx = stopPx; reason = "stop"; hitBar = i; break; }
+      if (hitTgt) { exitPx = tgtPx; reason = "target"; hitBar = i; break; }
+    }
+    if (exitPx == null) exitPx = bars[bars.length - 1].c;
+    var riskPts = Math.max(minRisk, Math.abs(entry - stopPx));
+    var netUsd = dir * (exitPx - entry) * L2_POINT - cost;
+    return { entry: entry, exit: exitPx, reason: reason, hitBar: hitBar, riskPts: riskPts, r: netUsd / (riskPts * L2_POINT) };
+  }
+
+  function examDraw() {
+    var g = gradState(), n = examNo();
+    var held = gradHeldCharts();
+    function use(s) { return g.used.c[s.id] || 0; }
+    function srt(a, b) { return use(a) - use(b) || gradHash(a.id + ":" + n) - gradHash(b.id + ":" + n); }
+    var trades = held.filter(function (s) { return l2SetupOf(s).action !== "N"; }).sort(srt);
+    var flats = held.filter(function (s) { return l2SetupOf(s).action === "N"; }).sort(srt);
+    var gg = trades.filter(function (s) { return l2SetupOf(s).kind === "gg"; });
+    var tr = trades.filter(function (s) { return l2SetupOf(s).kind !== "gg"; });
+    var tPick = gg.slice(0, 2).concat(tr.slice(0, GRAD_CFG.examTrades - 2));
+    if (tPick.length < GRAD_CFG.examTrades) tPick = tPick.concat(trades.filter(function (s) { return tPick.indexOf(s) < 0; })).slice(0, GRAD_CFG.examTrades);
+    var byR = {};
+    flats.forEach(function (s) { var r = asideReason(s); (byR[r] = byR[r] || []).push(s); });
+    var fPick = [], k = 0, guard = 0;
+    var order = GRAD_FLAT_KEYS.concat(["other"]);
+    while (fPick.length < GRAD_CFG.examFlats && guard < 100) {
+      var key = order[k % order.length];
+      if (byR[key] && byR[key].length) fPick.push(byR[key].shift());
+      k += 1; guard += 1;
+    }
+    var ids = tPick.concat(fPick).map(function (s) { return s.id; });
+    ids.sort(function (a, b) { return gradHash(a + ":" + n) - gradHash(b + ":" + n); });
+    var days = gradHeldDays().sort(function (a, b) { return (g.used.d[a.id] || 0) - (g.used.d[b.id] || 0) || gradHash(a.id + n) - gradHash(b.id + n); });
+    var wantTake = n % 3 !== 0;
+    var day = days.filter(function (d) { return wantTake ? d.takeN : !d.takeN; })[0] || days[0] || null;
+    return { ids: ids, dayId: day ? day.id : null, short: tPick.length < GRAD_CFG.examTrades || fPick.length < GRAD_CFG.examFlats };
+  }
+
+  function examStart() {
+    var g = gradState();
+    if (!examUnlocked()) { ui.view = "grad"; return; }
+    var d = examDraw();
+    if (!d.ids.length) { g.session = { phase: "none" }; ui.view = "grad"; return; }
+    d.ids.forEach(function (id) { g.used.c[id] = (g.used.c[id] || 0) + 1; });
+    if (d.dayId) g.used.d[d.dayId] = (g.used.d[d.dayId] || 0) + 1;
+    g.session = {
+      phase: "A", n: examNo(), ids: d.ids, dayId: d.dayId, short: d.short,
+      i: 0, step: "decide", pick: null, stop: null, dl: Date.now() + GRAD_CFG.chartSecs * 1000,
+      recs: [], losses: 0, rA: 0, stoppedA: null, skippedA: 0,
+      bar: 0, b: { picks: [], trades: [], losses: 0, r: 0, stopped: null }, result: null, t0: Date.now()
+    };
+    ui.view = "grad";
+    writeSave(save);
+  }
+
+  function examChart() {
+    var ses = gradState().session;
+    return ses && ses.ids ? byId(ALL_FULL, ses.ids[ses.i]) : null;
+  }
+
+  function examResetItem(ses) {
+    ses.step = "decide"; ses.pick = null; ses.stop = null; ses.reason = null;
+    ses.dl = Date.now() + (ses.phase === "B" ? GRAD_CFG.barSecs : GRAD_CFG.chartSecs) * 1000;
+  }
+
+  function examAdvanceA(ses) {
+    ses.i += 1;
+    if (ses.stoppedA || ses.i >= ses.ids.length) {
+      ses.skippedA = ses.ids.length - ses.i;
+      if (ses.skippedA < 0) ses.skippedA = 0;
+      ses.phase = ses.dayId ? "B" : "result";
+      ses.bar = 0;
+      examResetItem(ses);
+      if (ses.phase === "result") examFinish(ses);
+    } else {
+      examResetItem(ses);
+    }
+    writeSave(save);
+    render();
+  }
+
+  function examRecA(ses, rec) {
+    ses.recs.push(rec);
+    if (rec.pick === "L" || rec.pick === "S") {
+      if (rec.entered) {
+        ses.rA += rec.r;
+        if (rec.r < 0) ses.losses += 1;
+      }
+    }
+  }
+
+  function examDecide(pick) {
+    var ses = gradState().session;
+    if (!ses || ses.phase !== "A" || ses.step !== "decide") return;
+    ses.pick = pick;
+    ses.step = pick === "N" ? "reason" : "stop";
+    writeSave(save);
+    render();
+  }
+
+  function examFinishNoTrade(ses, s, reasonPick, timedOut) {
+    var setup = l2SetupOf(s);
+    var okSetup = setup.action === "N";
+    var okReason = okSetup && reasonPick != null && asideHas(s, reasonPick);
+    var rec = {
+      id: s.id, pick: timedOut && ses.pick == null ? "T" : "N", kind: setup.kind, want: setup.action,
+      okSetup: okSetup, r: 0, entered: false, reasonPick: reasonPick || null,
+      process: { setup: okSetup, aside: okSetup ? okReason : true },
+      chk: { ok: (okSetup ? 1 : 0) + (okSetup ? (okReason ? 1 : 0) : 0), n: 1 + (okSetup ? 1 : 0) },
+      timedOut: !!timedOut
+    };
+    examRecA(ses, rec);
+    examAdvanceA(ses);
+  }
+
+  function examReason(v) {
+    var ses = gradState().session, s = examChart();
+    if (!ses || !s || ses.phase !== "A" || ses.step !== "reason") return;
+    examFinishNoTrade(ses, s, v, false);
+  }
+
+  function examStop(v) {
+    var ses = gradState().session;
+    if (!ses || ses.phase !== "A" || ses.step !== "stop") return;
+    ses.stop = v;
+    ses.step = "target";
+    writeSave(save);
+    render();
+  }
+
+  function examFinishTake(ses, s, stopV, tgtV, timedOut) {
+    var setup = l2SetupOf(s), side = ses.pick;
+    var okSetup = l2GradeSetup(setup, side);
+    var okStop = setup.action !== "N" && stopV === l2CorrectStop(setup.kind);
+    var okTgt = setup.action !== "N" && tgtV === l2CorrectTarget(setup.kind);
+    var rec = {
+      id: s.id, pick: side, kind: setup.kind, want: setup.action, okSetup: okSetup, okStop: okStop, okTarget: okTgt,
+      stop: stopV || null, target: tgtV || null, entered: false, r: 0, timedOut: !!timedOut
+    };
+    var stops = l2StopLevels(s, side), tgts = l2TargetLevels(s, side);
+    var stop = stops.filter(function (o) { return o.v === stopV; })[0];
+    var tgt = tgts.filter(function (o) { return o.v === tgtV; })[0];
+    if (stop && tgt) {
+      var sim = l2Simulate(s, side, stop.px, tgt.px, N_VIS);
+      rec.entered = true; rec.r = sim.r; rec.entry = sim.entry; rec.exit = sim.exit; rec.reason = sim.reason; rec.stopPx = stop.px; rec.tgtPx = tgt.px; rec.hitBar = sim.hitBar;
+    }
+    rec.process = { setup: okSetup, stop: okStop, target: okTgt };
+    rec.chk = { ok: (okSetup ? 1 : 0) + (okStop ? 1 : 0) + (okTgt ? 1 : 0), n: 3 };
+    examRecA(ses, rec);
+    examAdvanceA(ses);
+  }
+
+  function examTarget(v) {
+    var ses = gradState().session, s = examChart();
+    if (!ses || !s || ses.phase !== "A" || ses.step !== "target") return;
+    examFinishTake(ses, s, ses.stop, v, false);
+  }
+
+  /* ---- day part ---- */
+  function examDay() {
+    var ses = gradState().session;
+    return ses && ses.dayId ? gradDayFull(ses.dayId) : null;
+  }
+
+  function examAdvanceBar(ses, nextBar) {
+    var day = examDay();
+    ses.bar = nextBar;
+    if (!day || nextBar >= day.play || ses.b.stopped) {
+      if (day) for (var k = nextBar; k < day.play; k++) if (ses.b.picks[k] == null) ses.b.picks[k] = "X";
+      ses.phase = "result";
+      examFinish(ses);
+    } else {
+      examResetItem(ses);
+    }
+    writeSave(save);
+    render();
+  }
+
+  function examBarDecide(v, timedOut) {
+    var ses = gradState().session, day = examDay();
+    if (!ses || !day || ses.phase !== "B") return;
+    var b = ses.b, i = ses.bar;
+    if (v === "W") {
+      b.picks[i] = timedOut ? "W" : "W";
+      examAdvanceBar(ses, i + 1);
+      return;
+    }
+    var want = wantOfChar(day.wants.charAt(i));
+    var kind = want.action === v ? want.kind : "tr";
+    var plan = planAtDayBar(day, i, { action: v, kind: kind });
+    var sim = simTrade(day.bars, day.warm + i + 1, plan.entry, v, plan.stopPx, plan.tgtPx);
+    var rec = { bar: i, side: v, kind: kind, want: want, ok: want.action === v, r: sim.r, reason: sim.reason, exitBar: sim.hitBar };
+    b.trades.push(rec);
+    b.r += sim.r;
+    if (sim.r < 0) b.losses += 1;
+    b.picks[i] = v;
+    var exitI = Math.min(day.play - 1, sim.hitBar - day.warm);
+    for (var k = i + 1; k <= exitI; k++) b.picks[k] = "T:" + v;
+    if (b.losses >= L2_LOSS_STOP) b.stopped = "two losses";
+    else if (b.r <= -GRAD_CFG.lossLimitR) b.stopped = "daily loss limit";
+    examAdvanceBar(ses, exitI + 1);
+  }
+
+  function examBarRest() {
+    var ses = gradState().session, day = examDay();
+    if (!ses || !day || ses.phase !== "B") return;
+    for (var k = ses.bar; k < day.play; k++) if (ses.b.picks[k] == null) ses.b.picks[k] = "W";
+    ses.phase = "result";
+    examFinish(ses);
+    writeSave(save);
+    render();
+  }
+
+  function examTimeout() {
+    var ses = gradState().session;
+    if (!ses) return;
+    if (ses.phase === "B") { examBarDecide("W", true); return; }
+    if (ses.phase !== "A") return;
+    var s = examChart();
+    if (!s) return;
+    if (ses.step === "decide") { examFinishNoTrade(ses, s, null, true); return; }
+    if (ses.step === "reason") { examFinishNoTrade(ses, s, null, true); return; }
+    examFinishTake(ses, s, ses.step === "target" ? ses.stop : null, null, true);
+  }
+
+  function examDayWindows(day, b) {
+    var wins = [], i = 0, p = b.picks;
+    while (i < day.play) {
+      var ch = day.wants.charAt(i), want = wantOfChar(ch);
+      if (want.action === "N") { i += 1; continue; }
+      var j = i;
+      while (j + 1 < day.play && day.wants.charAt(j + 1) === ch) j += 1;
+      var caught = false, flat = false, k;
+      for (k = i; k <= j; k++) {
+        var pk = p[k];
+        if (pk === want.action || pk === "T:" + want.action) caught = true;
+        if (pk === "W") flat = true;
+      }
+      /* already in a same-side trade that started just before the window counts as caught */
+      if (!caught && p[i] && p[i] === "T:" + want.action) caught = true;
+      wins.push({ a: i, b: j, want: want, status: caught ? "caught" : (flat ? "missed" : "na") });
+      i = j + 1;
+    }
+    return wins;
+  }
+
+  function examEvaluate(ses) {
+    var recs = ses.recs || [];
+    var okN = 0, nN = 0, sigA = 0, missA = 0, ntA = 0, ntTakesA = 0, wrongA = 0;
+    recs.forEach(function (r) {
+      okN += r.chk.ok; nN += r.chk.n;
+      if (r.want !== "N") {
+        sigA += 1;
+        if (r.pick === "N" || r.pick === "T") missA += 1;
+        else if (r.pick !== r.want) wrongA += 1;
+      } else {
+        ntA += 1;
+        if (r.pick === "L" || r.pick === "S") ntTakesA += 1;
+      }
+    });
+    var day = examDay(), winCaught = 0, winMissed = 0, falseB = 0, rB = 0;
+    if (day) {
+      var wins = examDayWindows(day, ses.b);
+      wins.forEach(function (w) { if (w.status === "caught") winCaught += 1; else if (w.status === "missed") winMissed += 1; });
+      ses.b.trades.forEach(function (t) { if (!t.ok) falseB += 1; });
+      rB = ses.b.r;
+      okN += winCaught; nN += winCaught + winMissed + falseB;
+    }
+    var signals = sigA + winCaught + winMissed;
+    var missed = missA + winMissed;
+    var missRate = signals ? missed / signals : 0;
+    var falseTakes = ntTakesA + wrongA + falseB;
+    var ntRate = ntA ? ntTakesA / ntA : 0;
+    var process = nN ? okN / nN : 0;
+    var netR = ses.rA + rB;
+    var complete = recs.length >= GRAD_CFG.minDecisions;
+    var crit = [
+      { k: "process", label: "Process grade", val: Math.round(process * 100) + "%", need: "≥ " + Math.round(GRAD_CFG.processMin * 100) + "%", ok: process >= GRAD_CFG.processMin },
+      { k: "miss", label: "Missed-setup rate", val: Math.round(missRate * 100) + "% (" + missed + " of " + signals + ")", need: "≤ " + Math.round(GRAD_CFG.missMax * 100) + "%", ok: missRate <= GRAD_CFG.missMax },
+      { k: "false", label: "False takes (no-trade or wrong side)", val: String(falseTakes), need: "≤ " + GRAD_CFG.falseMax, ok: falseTakes <= GRAD_CFG.falseMax },
+      { k: "nt", label: "Take rate on no-trade charts", val: Math.round(ntRate * 100) + "% (" + ntTakesA + " of " + ntA + ")", need: "≤ " + Math.round(GRAD_CFG.ntTakeMax * 100) + "%", ok: ntRate <= GRAD_CFG.ntTakeMax },
+      { k: "sample", label: "Enough decisions", val: recs.length + " charts", need: "≥ " + GRAD_CFG.minDecisions, ok: complete }
+    ];
+    var pass = crit.every(function (c) { return c.ok; });
+    return {
+      pass: pass, crit: crit, process: process, missRate: missRate, falseTakes: falseTakes, ntRate: ntRate, netR: netR, rA: ses.rA, rB: rB,
+      signals: signals, missed: missed, sigA: sigA, ntA: ntA, winCaught: winCaught, winMissed: winMissed, falseB: falseB,
+      stoppedA: ses.stoppedA, stoppedB: ses.b.stopped
+    };
+  }
+
+  function examFinish(ses) {
+    var g = gradState();
+    var ev = examEvaluate(ses);
+    ses.result = ev;
+    g.exams = (g.exams || []).concat([{
+      at: Date.now(), date: todayStamp(), pass: ev.pass, process: ev.process, missRate: ev.missRate, falseTakes: ev.falseTakes,
+      ntRate: ev.ntRate, netR: ev.netR, rA: ev.rA, rB: ev.rB, n: ses.n
+    }]);
+    if (ev.pass && examPassDates().length >= GRAD_CFG.needPasses && !g.gradAt) g.gradAt = Date.now();
+    writeSave(save);
+  }
+
+  function examLeave() {
+    gradClear();
+    var g = gradState();
+    if (g.session && g.session.phase === "result") g.session = null;
+    ui.view = "learn";
+    writeSave(save);
+    render();
+  }
+
+  function gradClockStart() {
+    gradClear();
+    gradTimer = setInterval(function () {
+      var ses = gradState().session;
+      if (!ses || (ses.phase !== "A" && ses.phase !== "B") || ui.view !== "grad") { gradClear(); return; }
+      var left = Math.max(0, Math.ceil((ses.dl - Date.now()) / 1000));
+      var node = el("grad-clock");
+      if (node) { node.textContent = left + "s"; node.className = "timer" + (left <= 5 ? " warn" : ""); }
+      if (Date.now() >= ses.dl) { gradClear(); examTimeout(); }
+    }, 250);
+  }
+
+  /* ---------- Live practice: log a call today, grade it after the close on real bars ---------- */
+  var LIVE_TZ = "America/Los_Angeles";
+  var liveFmtPT = null;
+  var LIVE_INSTS = [
+    { v: "MNQ", sym: "MNQ=F", l: "MNQ (micro Nasdaq futures)" },
+    { v: "NQ", sym: "NQ=F", l: "NQ (Nasdaq futures)" },
+    { v: "MES", sym: "MES=F", l: "MES (micro S&P futures)" },
+    { v: "ES", sym: "ES=F", l: "ES (S&P futures)" },
+    { v: "QQQ", sym: "QQQ", l: "QQQ" },
+    { v: "SPY", sym: "SPY", l: "SPY" }
+  ];
+  var LIVE_CH = { "L|tr": "l", "L|gg": "L", "S|tr": "s", "S|gg": "S", "N|tw": "t", "N|ch": "c", "N|dg": "d", "N|ex": "x", "N|st": "z", "N|nh": "h", "N|in": "i" };
+
+  function ptParts(ms) {
+    if (!liveFmtPT) liveFmtPT = new Intl.DateTimeFormat("en-US", { timeZone: LIVE_TZ, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    var o = {};
+    liveFmtPT.formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
+    var h = parseInt(o.hour, 10) % 24, m = parseInt(o.minute, 10);
+    return { date: o.year + "-" + o.month + "-" + o.day, h: h, m: m, min: h * 60 + m };
+  }
+
+  function liveToday() { return ptParts(Date.now()).date; }
+
+  function tzOffsetMs(ms, tz) {
+    var f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    var o = {};
+    f.formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
+    var asUtc = Date.UTC(+o.year, +o.month - 1, +o.day, +o.hour % 24, +o.minute, +o.second);
+    return asUtc - Math.floor(ms / 1000) * 1000;
+  }
+
+  function zonedToUtc(y, mo, d, h, mi, s, tz) {
+    var guess = Date.UTC(y, mo - 1, d, h, mi, s || 0);
+    var off = tzOffsetMs(guess, tz);
+    var utc = guess - off;
+    var off2 = tzOffsetMs(utc, tz);
+    return guess - off2;
+  }
+
+  function liveTimeMs(raw, tz) {
+    var t = String(raw).trim().replace(/^"|"$/g, "");
+    if (/^\d{10}(\.\d+)?$/.test(t)) return Math.round(parseFloat(t) * 1000);
+    if (/^\d{13}$/.test(t)) return parseInt(t, 10);
+    var m = t.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(Z|[+-]\d{2}:?\d{2})?$/);
+    if (!m) {
+      var m2 = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})[,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+      if (!m2) return NaN;
+      var hh = parseInt(m2[4], 10);
+      if (m2[7]) { var pm = m2[7].toUpperCase() === "PM"; if (pm && hh < 12) hh += 12; if (!pm && hh === 12) hh = 0; }
+      return zonedToUtc(+m2[3], +m2[1], +m2[2], hh, +m2[5], +(m2[6] || 0), tz);
+    }
+    if (m[7]) {
+      var z = m[7] === "Z" ? "Z" : (m[7].length === 5 ? m[7].slice(0, 3) + ":" + m[7].slice(3) : m[7]);
+      return Date.parse(m[1] + "-" + m[2] + "-" + m[3] + "T" + m[4] + ":" + m[5] + ":" + (m[6] || "00") + z);
+    }
+    return zonedToUtc(+m[1], +m[2], +m[3], +m[4], +m[5], +(m[6] || 0), tz);
+  }
+
+  /* Accepts the Yahoo chart JSON (open the link, copy the page) or CSV rows: time, open, high, low, close. Returns 15-minute bars. */
+  function liveParseBars(text, tzChoice) {
+    var raw = String(text || "").trim();
+    if (!raw) return { bars: [], err: "Nothing pasted yet." };
+    var tz = tzChoice === "ET" ? "America/New_York" : tzChoice === "UTC" ? "UTC" : LIVE_TZ;
+    var rows = [], i;
+    if (raw.charAt(0) === "{") {
+      var obj;
+      try { obj = JSON.parse(raw); } catch (e) { return { bars: [], err: "That looks like JSON but it is cut off or not valid. Select all on the page and copy again." }; }
+      var r = obj && obj.chart && obj.chart.result && obj.chart.result[0];
+      if (!r || !r.timestamp || !r.indicators || !r.indicators.quote || !r.indicators.quote[0]) return { bars: [], err: "No candles in that JSON." };
+      var q = r.indicators.quote[0];
+      for (i = 0; i < r.timestamp.length; i++) {
+        if (q.open[i] == null || q.high[i] == null || q.low[i] == null || q.close[i] == null) continue;
+        rows.push({ t: r.timestamp[i] * 1000, o: +q.open[i], h: +q.high[i], l: +q.low[i], c: +q.close[i] });
+      }
+    } else {
+      var lines = raw.split(/\r?\n/).filter(function (x) { return x.trim(); });
+      var delim = lines[0].indexOf("\t") >= 0 ? "\t" : lines[0].indexOf(";") >= 0 ? ";" : ",";
+      var idx = { t: 0, o: 1, h: 2, l: 3, c: 4 };
+      var first = lines[0].split(delim).map(function (x) { return x.trim().replace(/^"|"$/g, ""); });
+      if (!/^\d/.test(first[0])) {
+        var low = first.map(function (x) { return x.toLowerCase(); });
+        var f = function (names) { for (var a = 0; a < low.length; a++) if (names.indexOf(low[a]) >= 0) return a; return -1; };
+        idx = { t: f(["time", "date", "datetime", "timestamp", "date/time"]), o: f(["open", "o"]), h: f(["high", "h"]), l: f(["low", "l"]), c: f(["close", "c", "last"]) };
+        if (idx.t < 0 || idx.o < 0 || idx.h < 0 || idx.l < 0 || idx.c < 0) return { bars: [], err: "Could not find time/open/high/low/close columns in the header row." };
+        lines = lines.slice(1);
+      }
+      for (i = 0; i < lines.length; i++) {
+        var p = lines[i].split(delim);
+        var t = liveTimeMs(p[idx.t], tz);
+        var o = parseFloat(p[idx.o]), h = parseFloat(p[idx.h]), l = parseFloat(p[idx.l]), c = parseFloat(p[idx.c]);
+        if (!isFinite(t) || !isFinite(o) || !isFinite(h) || !isFinite(l) || !isFinite(c)) continue;
+        rows.push({ t: t, o: o, h: h, l: l, c: c });
+      }
+    }
+    if (rows.length < 20) return { bars: [], err: "Only " + rows.length + " readable candles. Need the last few days of 15-minute (or finer) bars." };
+    rows.sort(function (a, b) { return a.t - b.t; });
+    var ded = [];
+    rows.forEach(function (x) { if (!ded.length || ded[ded.length - 1].t !== x.t) ded.push(x); });
+    var deltas = [];
+    for (i = 1; i < ded.length; i++) { var dlt = ded[i].t - ded[i - 1].t; if (dlt > 0 && dlt <= 3600000) deltas.push(dlt); }
+    deltas.sort(function (a, b) { return a - b; });
+    var med = deltas.length ? deltas[Math.floor(deltas.length / 2)] : 900000;
+    if (med > 900000) return { bars: [], err: "These bars are " + Math.round(med / 60000) + " minutes. Need 15-minute or finer candles." };
+    var bars = ded;
+    var note = "";
+    if (med < 900000) {
+      var agg = {}, keys = [];
+      ded.forEach(function (x) {
+        var k = Math.floor(x.t / 900000) * 900000;
+        if (!agg[k]) { agg[k] = { t: k, o: x.o, h: x.h, l: x.l, c: x.c }; keys.push(k); }
+        else { var a = agg[k]; a.h = Math.max(a.h, x.h); a.l = Math.min(a.l, x.l); a.c = x.c; }
+      });
+      bars = keys.map(function (k) { return agg[k]; });
+      note = "Combined " + Math.round(med / 60000) + "-minute bars into 15-minute bars.";
+    }
+    return { bars: bars, err: null, note: note };
+  }
+
+  function liveBuild(rec, bars) {
+    var e8 = bars[0].c, e21 = bars[0].c, e34 = bars[0].c, i;
+    var all = bars.map(function (b, k) {
+      if (k) { e8 = stepEma(e8, b.c, 8); e21 = stepEma(e21, b.c, 21); e34 = stepEma(e34, b.c, 34); }
+      var pp = ptParts(b.t);
+      return { t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, e8: e8, e21: e21, e34: e34, date: pp.date, min: pp.min };
+    });
+    var rth = [];
+    for (i = 0; i < all.length; i++) if (all[i].date === rec.date && all[i].min >= 390 && all[i].min <= 780) rth.push(i);
+    if (!rth.length) return { err: "No candles on " + rec.date + " between 6:30 a.m. and 1:15 p.m. PT. Check the date, and the time-zone choice if you pasted a CSV." };
+    var first = rth[0], lastI = rth[rth.length - 1];
+    var warmStart = Math.max(0, first - 16), warm = first - warmStart;
+    var lv = levelsOf(rec.pdc, rec.atr);
+    var wants = "", unk = 0, k;
+    for (k = 0; k < rth.length; k++) {
+      var gi = rth[k];
+      if (gi < N_VIS - 1) { wants += "n"; unk += 1; continue; }
+      var win = all.slice(gi - (N_VIS - 1), gi + 1);
+      var o = liveClassify(win, lv);
+      wants += LIVE_CH[o.action + "|" + o.kind] || "n";
+    }
+    var dbars = all.slice(warmStart, lastI + 1).map(function (b) {
+      return { o: b.o, h: b.h, l: b.l, c: b.c, e8: b.e8, e21: b.e21, e34: b.e34, tmin: Math.round((b.t - EPOCH) / 60000), min: b.min };
+    });
+    var takeN = 0;
+    for (k = 0; k < wants.length; k++) if (wantOfChar(wants.charAt(k)).action !== "N") takeN += 1;
+    var inst = LIVE_INSTS.filter(function (x) { return x.v === rec.inst; })[0];
+    return {
+      day: {
+        id: "live-" + rec.date, inst: rec.inst, name: rec.inst, tmin0: dbars[0].tmin, pdc: rec.pdc, atr: rec.atr, levels: lv,
+        warm: warm, play: rth.length, wants: wants, hourly: "", hours: [], bars: dbars, takeN: takeN
+      },
+      rthIdx: rth, coldEma: first < 70, unknown: unk, expected: 27, partial: rth.length < 27, instLabel: inst ? inst.l : rec.inst
+    };
+  }
+
+  function liveBarForTime(day, hhmm) {
+    var m = String(hhmm || "").match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return null;
+    var tmin = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+    var k = Math.floor((tmin - 390 - 15) / 15);
+    if (k < 0) return -1;
+    return Math.min(day.play - 1, k);
+  }
+
+  function liveStopType(day, k, side, px) {
+    var lv = day.levels, b = day.bars[day.warm + k];
+    var tol = day.atr * 0.05;
+    var c = [
+      { v: "trig", px: side === "L" ? lv.pTrig : lv.mTrig },
+      { v: "ema", px: b.e8 },
+      { v: "pdc", px: lv.pdc }
+    ];
+    var best = null;
+    c.forEach(function (x) { var d = Math.abs(x.px - px); if (d <= tol && (!best || d < best.d)) best = { v: x.v, d: d }; });
+    return best ? best.v : "other";
+  }
+
+  function liveWindows(day) {
+    var wins = [], i = 0;
+    while (i < day.play) {
+      var ch = day.wants.charAt(i), w = wantOfChar(ch);
+      if (w.action === "N") { i += 1; continue; }
+      var j = i;
+      while (j + 1 < day.play && day.wants.charAt(j + 1) === ch) j += 1;
+      wins.push({ a: i, b: j, want: w });
+      i = j + 1;
+    }
+    return wins;
+  }
+
+  function nz(x) { if (x == null || x === "") return null; var n = parseFloat(x); return isFinite(n) ? n : null; }
+
+  var LIVE_ASIDE_OF = { tw: "twist", ch: "twist", dg: "fade", ex: "late", st: "stale", nh: "hold", in: "inside", n: "other" };
+
+  function liveGrade(rec, built) {
+    var day = built.day, calls = (rec.calls || []).slice().sort(function (a, b) { return String(a.time).localeCompare(String(b.time)); });
+    var wins = liveWindows(day);
+    var okN = 0, nN = 0, netR = 0, onTime = 0, falseTakes = 0, late = 0, early = 0, wrongSide = 0, losses = 0, ruleBreaks = 0, passedLive = 0;
+    var out = [], caught = {};
+    calls.forEach(function (c) {
+      var k = liveBarForTime(day, c.time);
+      var g = { id: c.id, time: c.time, type: c.type, side: c.side, k: k, notes: [], chk: { ok: 0, n: 0 } };
+      if (k == null || k < 0) { g.status = "unreadable"; g.notes.push("That time is before the first completed 6:30 bar closes (6:45), so it cannot be graded."); out.push(g); return; }
+      var want = wantOfChar(day.wants.charAt(k));
+      g.want = want;
+      g.when = fmtPT(day.bars[day.warm + k].tmin);
+      if (c.type === "none") {
+        var okSetup = want.action === "N";
+        g.chk.n += 1; if (okSetup) g.chk.ok += 1;
+        g.status = okSetup ? "right-wait" : "passed-setup";
+        if (!okSetup) { passedLive += 1; g.notes.push("A " + kindLabel(want.kind, want.action) + " was live on the bar that closed at " + g.when + "."); }
+        if (c.reason && okSetup) {
+          var wr = LIVE_ASIDE_OF[want.kind] || "other";
+          g.chk.n += 1;
+          if (c.reason === wr || (wr === "stale" && c.reason === "other")) g.chk.ok += 1;
+          else g.notes.push("Taught reason here: " + asideLabel(wr) + ".");
+        }
+        nN += g.chk.n; okN += g.chk.ok; out.push(g); return;
+      }
+      /* a take */
+      if (losses >= L2_LOSS_STOP) { ruleBreaks += 1; g.notes.push("This was after two losses. Your plan says done for the day."); }
+      var side = c.side;
+      var winIdx = -1;
+      wins.forEach(function (w, wi) { if (k >= w.a && k <= w.b && w.want.action === side) winIdx = wi; });
+      var kind;
+      if (winIdx >= 0) {
+        g.status = "on-time"; onTime += 1; caught[winIdx] = true;
+        kind = wins[winIdx].want.kind;
+        if (kind !== c.type) g.notes.push("Taught label here: " + kindLabel(kind, side) + ", you logged a " + (c.type === "gg" ? "Golden Gate" : "trigger") + ".");
+      } else if (want.action !== "N" && want.action !== side) {
+        g.status = "wrong-side"; wrongSide += 1; kind = c.type;
+        g.notes.push("The taught call on that bar was " + kindLabel(want.kind, want.action) + ".");
+      } else {
+        var lateHit = wins.some(function (w) { return w.want.action === side && k > w.b && k - w.b <= 2; });
+        var earlyHit = wins.some(function (w) { return w.want.action === side && w.a > k && w.a - k <= 2; });
+        if (lateHit) { g.status = "late"; late += 1; g.notes.push("The setup window had already closed. This is chasing."); }
+        else if (earlyHit) { g.status = "early"; early += 1; g.notes.push("The setup had not confirmed yet. Wait for the close."); }
+        else { g.status = "false"; falseTakes += 1; g.notes.push("Taught call there: " + kindLabel(want.kind, want.action) + "."); }
+        kind = c.type;
+      }
+      g.chk.n += 1; if (g.status === "on-time") g.chk.ok += 1;
+      /* stop */
+      var stopWant = kind === "gg" ? "ema" : "trig";
+      var entry = nz(c.entry) != null ? c.entry : day.bars[day.warm + k].c;
+      if (nz(c.stop) != null) {
+        var st = liveStopType(day, k, side, c.stop);
+        g.stopType = st;
+        g.chk.n += 1;
+        if (st === stopWant) g.chk.ok += 1;
+        else g.notes.push("Stop: " + (st === "pdc" ? "previous close is a valid wider stop, but the taught first stop is " : "the taught first stop is ") + (kind === "gg" ? "a close back beyond the 8 (about " + fmt(day.bars[day.warm + k].e8) + ")." : "a close back inside the trigger (" + fmt(side === "L" ? day.levels.pTrig : day.levels.mTrig) + ")."));
+        var good = side === "L" ? c.stop < entry : c.stop > entry;
+        if (!good) g.notes.push("Your stop is on the wrong side of your entry.");
+        var tgtPx = side === "L" ? day.levels.p618 : day.levels.m618;
+        if (c.target === "382") tgtPx = side === "L" ? day.levels.p382 : day.levels.m382;
+        if (c.target === "100") tgtPx = side === "L" ? day.levels.p100 : day.levels.m100;
+        g.chk.n += 1;
+        if (!c.target || c.target === "618") g.chk.ok += 1;
+        else g.notes.push("First official target is 61.8 (38.2 is a scale, 1 ATR is the runner).");
+        if (good) {
+          var sim = simTrade(day.bars, day.warm + k + 1, entry, side, c.stop, tgtPx, { cost: 0, minRisk: 0.01 });
+          g.r = sim.r; g.exit = sim.exit; g.reason = sim.reason;
+          netR += sim.r;
+          if (sim.r < 0) losses += 1;
+        }
+      }
+      nN += g.chk.n; okN += g.chk.ok;
+      out.push(g);
+    });
+    var missedWins = [];
+    wins.forEach(function (w, wi) {
+      if (caught[wi]) return;
+      missedWins.push({ a: w.a, b: w.b, want: w.want, when: fmtPT(day.bars[day.warm + w.a].tmin) });
+      nN += 1;
+    });
+    var signals = wins.length;
+    return {
+      at: Date.now(), process: nN ? okN / nN : 0, okN: okN, nN: nN, netR: netR, onTime: onTime, signals: signals, missed: missedWins.length, missedWins: missedWins,
+      falseTakes: falseTakes, late: late, early: early, wrongSide: wrongSide, ruleBreaks: ruleBreaks, passedLive: passedLive, calls: out,
+      bars: day.play, wants: day.wants
+    };
+  }
+
+  function liveSetRecord(date) {
+    var L = liveState();
+    if (!L.days[date]) L.days[date] = { date: date, inst: "MNQ", pdc: null, atr: null, calls: [], bars: null, graded: null };
+    return L.days[date];
+  }
+
+  function livePrune() {
+    var L = liveState(), keys = Object.keys(L.days).sort();
+    while (keys.length > 12) { delete L.days[keys.shift()]; }
+  }
+
+  function liveLevelRows(pdc, atr) {
+    var lv = levelsOf(pdc, atr);
+    return [
+      ["+1 ATR (full range)", lv.p100], ["+61.8 (Golden FIB, first target)", lv.p618], ["+38.2 (Golden Gate)", lv.p382], ["+23.6 call trigger", lv.pTrig],
+      ["Previous close", lv.pdc],
+      ["−23.6 put trigger", lv.mTrig], ["−38.2 (Golden Gate)", lv.m382], ["−61.8 (Golden FIB, first target)", lv.m618], ["−1 ATR (full range)", lv.m100]
+    ];
+  }
+
+  function liveStoreBars(rec, bars, date) {
+    /* keep only the last ~3 days of 15-minute bars, compact arrays, to stay small */
+    var cut = bars.length > 320 ? bars.slice(-320) : bars;
+    rec.bars = cut.map(function (b) { return [b.t, b.o, b.h, b.l, b.c]; });
+  }
+
+  function liveLoadBars(rec) {
+    return (rec.bars || []).map(function (a) { return { t: a[0], o: a[1], h: a[2], l: a[3], c: a[4] }; });
+  }
+
+  function liveRunGrade(date) {
+    var rec = liveSetRecord(date);
+    if (!(nz(rec.pdc) != null && nz(rec.atr) != null && rec.atr > 0)) return { err: "Save today’s PDC and ATR first." };
+    var bars = liveLoadBars(rec);
+    if (!bars.length) return { err: "Paste the day’s candles first." };
+    var built = liveBuild(rec, bars);
+    if (built.err) return { err: built.err };
+    rec.graded = liveGrade(rec, built);
+    rec.graded.meta = { partial: built.partial, coldEma: built.coldEma, unknown: built.unknown };
+    writeSave(save);
+    return { ok: true, built: built };
+  }
+
+  /* ---------- Graduation screens ---------- */
+  function gradFmtDate(ms) {
+    var d = new Date(ms);
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  function gradCriteriaHtml() {
+    var c = GRAD_CFG;
+    var h = '<ul class="rules">';
+    h += "<li><strong>Process grade ≥ " + Math.round(c.processMin * 100) + "%.</strong> Every check counts: setup, taught stop, first target, stand-aside reason, and each setup window in the day.</li>";
+    h += "<li><strong>Missed setups ≤ " + Math.round(c.missMax * 100) + "%.</strong> Setups you passed on, over all setups in the charts and the day.</li>";
+    h += "<li><strong>False takes ≤ " + c.falseMax + "</strong> (a trade on a no-trade chart or bar, or the wrong side), and take rate on no-trade charts ≤ " + Math.round(c.ntTakeMax * 100) + "%.</li>";
+    h += "<li><strong>Scored like a prop account, but not on luck:</strong> the replay day enforces the 2-loss stop and the −" + c.lossLimitR + "R daily limit, and R is reported. R is not a pass condition, because six trades say little about it (see the result screen).</li>";
+    h += "<li><strong>Timed:</strong> " + c.chartSecs + " seconds a chart, " + c.barSecs + " seconds a bar. A timeout is a wait (or an unfinished trade that is not entered).</li>";
+    h += "<li><strong>Pass twice on two different calendar days</strong> to graduate. You must pass the understanding check first.</li>";
+    h += "</ul>";
+    return h;
+  }
+
+  function gradCertHtml() {
+    var g = gradState();
+    var passes = (g.exams || []).filter(function (e) { return e.pass; });
+    var dates = examPassDates();
+    var pick = [];
+    dates.forEach(function (d) { for (var i = 0; i < passes.length; i++) if (passes[i].date === d) { pick.push(passes[i]); break; } });
+    var h = '<div class="cert"><div class="cert-top">GRADUATED</div><h2>Final exam passed twice</h2>';
+    h += "<p>Passed on " + dates.map(esc).join(" and ") + " on held-out charts and days the practice never showed you.</p><ul class=\"rules\">";
+    pick.slice(0, 2).forEach(function (e) {
+      h += "<li>" + esc(e.date) + ": process " + Math.round(e.process * 100) + "% · missed " + Math.round(e.missRate * 100) + "% · false takes " + e.falseTakes + " · net " + esc(fmtR(e.netR)) + "</li>";
+    });
+    h += "</ul>";
+    if (g.gradAt) h += '<p class="muted">Graduated ' + esc(gradFmtDate(g.gradAt)) + ". Next: live practice, then small size. This certifies practice performance only. It is not a promise of profit.</p>";
+    h += "</div>";
+    return h;
+  }
+
+  function renderGradHub() {
+    var g = gradState(), W = g.why, ses = g.session;
+    var dates = examPassDates();
+    var html = '<div class="stage"><h2>Graduation</h2>';
+    html += '<p class="prompt">Three steps to finish the education: show you understand <em>why</em>, pass a timed exam on charts you have never seen, then practice live.</p>';
+    if (g.gradAt) html += gradCertHtml();
+    html += '<h3>1 · Understanding check ' + (W.passedAt ? "✓" : "") + "</h3>";
+    html += '<p class="muted">' + (W.passedAt ? "Passed (best " + W.best + "/" + GRAD_CFG.whyN + ")." : (W.last ? "Last " + W.last.ok + "/" + W.last.n + ". Need " + GRAD_CFG.whyPass + "." : "Not taken yet. Need " + GRAD_CFG.whyPass + " of " + GRAD_CFG.whyN + ".")) + "</p>";
+    html += '<button type="button" class="opt ' + (W.passedAt ? "tone-none" : "tone-long") + '" id="gr-open-why">' + (W.passedAt ? "Retake the understanding check" : "Start the understanding check") + "</button>";
+    html += '<h3>2 · Final exam ' + (dates.length >= GRAD_CFG.needPasses ? "✓" : "(" + Math.min(dates.length, GRAD_CFG.needPasses) + " of " + GRAD_CFG.needPasses + " passes)") + "</h3>";
+    var held = gradHeldCharts().length, heldD = gradHeldDays().length;
+    html += '<p class="muted">' + held + " charts and " + heldD + " days are held back and have never appeared, and never will appear, in practice. Each exam draws items it has used least.</p>";
+    html += gradCriteriaHtml();
+    if ((g.exams || []).length) {
+      html += '<p class="ran-cue">Attempts: ' + g.exams.map(function (e) { return esc(e.date) + (e.pass ? " pass" : " no"); }).join(" · ") + "</p>";
+    }
+    if (ses && (ses.phase === "A" || ses.phase === "B")) {
+      html += '<button type="button" class="opt tone-long" id="gr-resume">Resume the exam (the clock restarts on this item)</button>';
+    } else if (!examUnlocked()) {
+      html += '<p class="verdict bad">Locked until you pass the understanding check.</p>';
+    } else {
+      html += '<button type="button" class="opt tone-long" id="gr-start-exam">Start the final exam</button>';
+      html += '<p class="muted">About 20 minutes. Leaving partway uses up that exam’s charts.</p>';
+    }
+    html += '<h3>3 · Live practice</h3>';
+    html += '<p class="muted">Log your call during the session, grade it after the close on real candles.</p>';
+    html += '<button type="button" class="opt tone-long" id="gr-open-live">Live practice</button>';
+    html += '<button type="button" class="opt tone-none" id="gr-open-plan">TradingView setup, alerts and risk rules</button>';
+    var rd = gradReadiness();
+    html += '<h3>Readiness</h3><ul class="rules">';
+    rd.items.forEach(function (it) { html += "<li>" + (it.ok ? "✓ " : "· ") + esc(it.t) + "</li>"; });
+    html += "</ul><p class=\"ran-cue\">" + esc(rd.verdict) + "</p>";
+    html += '<button type="button" class="opt tone-none" id="gr-back">Back to Learn</button></div>';
+    return html;
+  }
+
+  function examChartHtml(s) {
+    return '<div class="chart">' + drawChart(gradMask(s), N_VIS, "fence", false) + '<div class="caption">' + esc(s.name) + " · PDC " + esc(fmt(s.levels.pdc)) + " · ATR " + esc(fmt(s.levels.atr)) + " · decide on this close</div></div>";
+  }
+
+  function examMistakeHtml(ses) {
+    var h = "", shown = 0;
+    (ses.recs || []).forEach(function (r, idx) {
+      var s = byId(ALL_FULL, r.id);
+      if (!s) return;
+      var bad = !r.okSetup || (r.entered && (!r.okStop || !r.okTarget)) || (r.want === "N" && r.process && r.process.aside === false) || (r.pick !== "N" && r.want !== "N" && r.timedOut);
+      if (!bad || shown >= 5) return;
+      shown += 1;
+      var wantTxt = r.want === "N" ? "no trade" : kindLabel(r.kind, r.want);
+      var gotTxt = r.pick === "L" ? "long" : r.pick === "S" ? "short" : r.pick === "T" ? "timed out" : "no trade";
+      var offParts = [];
+      if (r.want !== "N" && r.okSetup && r.entered) { if (!r.okStop) offParts.push("stop"); if (!r.okTarget) offParts.push("first target"); }
+      var head = offParts.length
+        ? "Chart " + (idx + 1) + ": right setup (" + wantTxt + "), but your " + offParts.join(" and ") + " was off."
+        : "Chart " + (idx + 1) + ": you said " + gotTxt + ". Taught call: " + wantTxt + (r.timedOut ? " (timed out)" : "") + ".";
+      h += '<div class="chart-note"><p class="prompt">' + esc(head) + "</p>";
+      var corr = l2MistakeCorrection(s, r);
+      var shownN = corr && corr.reveal ? Math.min(s.bars.length, N_VIS + N_FWD) : N_VIS;
+      h += '<div class="chart">' + drawChart(s, shownN, "look", false, null, corr) + '<div class="caption">' + esc(s.name) + ' · PDC ' + esc(fmt(s.levels.pdc)) + ' · ATR ' + esc(fmt(s.levels.atr)) + (shownN > N_VIS ? ' · next bars revealed' : '') + '</div>' + (corr && corr.line ? '<p class="corr-line">' + esc(corr.line) + '</p>' : '') + '</div>';
+      if (r.want === "N") h += "<p>" + esc(asideWhyLine(s)) + "</p>";
+      else {
+        if (r.entered && (!r.okStop || !r.okTarget)) h += "<p>" + esc(l2StopWhy({ action: r.want, kind: r.kind }, r.stop, r.okStop) + (r.okTarget ? "" : " First official target is 61.8.")) + "</p>";
+        else h += "<p>" + esc(setupWhy(s)) + "</p>";
+      }
+      h += "</div>";
+    });
+    return h;
+  }
+
+  function renderGradExam(ses) {
+    var html = "";
+    var g = gradState();
+    if (ses.phase === "none") {
+      return '<div class="stage"><p>There are no held-out charts left to draw. Keep practicing, then try again.</p><button type="button" class="opt tone-none" id="gr-hub">Back</button></div>';
+    }
+    if (ses.phase === "A") {
+      var s = examChart();
+      if (!s) return '<div class="stage"><p>Could not load this chart.</p><button type="button" class="opt tone-none" id="gr-hub">Back</button></div>';
+      var left = Math.max(0, Math.ceil((ses.dl - Date.now()) / 1000));
+      html += '<div class="stage"><p class="muted">Final exam · Part A · chart ' + (ses.i + 1) + " of " + ses.ids.length + " · R so far " + esc(fmtR(ses.rA)) + ' · <span class="timer' + (left <= 5 ? " warn" : "") + '" id="grad-clock">' + left + "s</span></p>";
+      html += examChartHtml(s);
+      if (ses.step === "decide") {
+        html += '<p class="prompt">Trade it, or stand aside?</p><div class="opts">';
+        html += '<button type="button" class="opt tone-long" id="gr-L">Go long</button><button type="button" class="opt tone-short" id="gr-S">Go short</button><button type="button" class="opt tone-none" id="gr-N">No trade</button></div>';
+      } else if (ses.step === "reason") {
+        html += '<p class="prompt">Main reason to stand aside?</p><div class="opts aside">';
+        ASIDE_OPTS.filter(function (o) { return o.v !== "none"; }).forEach(function (o) { html += '<button type="button" class="opt tone-none" data-gr-reason="' + esc(o.v) + '">' + esc(o.l) + "</button>"; });
+        html += "</div>";
+      } else if (ses.step === "stop") {
+        html += '<p class="prompt">Where is your first stop?</p><div class="opts">';
+        l2StopLevels(s, ses.pick).forEach(function (o) { html += '<button type="button" class="opt tone-none" data-gr-stop="' + esc(o.v) + '">' + esc(o.l) + "</button>"; });
+        html += "</div>";
+      } else {
+        html += '<p class="prompt">First target?</p><div class="opts">';
+        l2TargetLevels(s, ses.pick).forEach(function (o) { html += '<button type="button" class="opt tone-none" data-gr-tgt="' + esc(o.v) + '">' + esc(o.l) + "</button>"; });
+        html += "</div>";
+      }
+      html += '<button type="button" class="learn-link" id="gr-hub" style="margin-top:12px">Leave (uses up this exam)</button></div>';
+      return html;
+    }
+    if (ses.phase === "B") {
+      var day = examDay();
+      if (!day) return '<div class="stage"><p>No day loaded.</p></div>';
+      var left2 = Math.max(0, Math.ceil((ses.dl - Date.now()) / 1000));
+      var shown = day.warm + ses.bar + 1;
+      html += '<div class="stage"><p class="muted">Final exam · Part B · bar ' + (ses.bar + 1) + " of " + day.play + " · day " + esc(fmtR(ses.b.r)) + " · losses " + ses.b.losses + " of " + L2_LOSS_STOP + ' · <span class="timer' + (left2 <= 5 ? " warn" : "") + '" id="grad-clock">' + left2 + "s</span></p>";
+      html += '<div class="chart">' + drawChart(asScenario(day, shown), shown, "fence", false) + '<div class="caption">' + esc(day.name) + " · a full regular session, 6:30 a.m.–1:15 p.m. PT · taught stop and 61.8 target apply automatically</div></div>";
+      var lastT = ses.b.trades[ses.b.trades.length - 1];
+      if (lastT) {
+        var tm = fmtPT(day.bars[day.warm + lastT.bar].tmin);
+        html += '<p class="ran-cue">Last trade: ' + esc(lastT.side === "L" ? "long" : "short") + " at " + esc(tm) + " → " + esc(lastT.reason === "stop" ? "stopped" : lastT.reason === "target" ? "target" : "closed at the end") + " " + esc(fmtR(lastT.r)) + ".</p>";
+      }
+      html += '<p class="prompt">This 15-minute bar just closed. Wait, go long, or go short?</p><div class="opts">';
+      html += '<button type="button" class="opt tone-none" id="gr-bW">Wait</button><button type="button" class="opt tone-long" id="gr-bL">Go long</button><button type="button" class="opt tone-short" id="gr-bS">Go short</button></div>';
+      html += '<button type="button" class="learn-link" id="gr-brest">Done for the day</button></div>';
+      return html;
+    }
+    /* result */
+    var ev = ses.result || examEvaluate(ses);
+    html += '<div class="stage"><h2>' + (ev.pass ? "Passed" : "Not yet") + "</h2>";
+    html += '<div class="verdict ' + (ev.pass ? "ok" : "bad") + '">' + (ev.pass ? "Every line of the pass bar was met." : "One or more lines of the pass bar were missed.") + "</div>";
+    html += '<ul class="rules">';
+    ev.crit.forEach(function (c) { html += "<li>" + (c.ok ? "✓ " : "✗ ") + esc(c.label) + ": <strong>" + esc(c.val) + "</strong> (need " + esc(c.need) + ")</li>"; });
+    html += "</ul>";
+    html += '<p class="ran-cue">Reported, not scored: net R ' + esc(fmtR(ev.netR)) + ". The taught stops here win roughly three trades in ten on the pack’s trade charts (+1.4R average), so a handful of trades can lose or win by luck even with perfect process. The pass bar grades the decisions.</p>";
+    html += '<p class="muted">Part A ' + esc(fmtR(ev.rA)) + " (each chart is its own trade) · Part B " + esc(fmtR(ev.rB)) + (ev.stoppedB ? " · the day was ended by " + esc(ev.stoppedB) + " (the rule, applied for you)" : "") + ".</p>";
+    var dates = examPassDates();
+    if (ev.pass) {
+      if (dates.length >= GRAD_CFG.needPasses) html += gradCertHtml();
+      else html += '<p class="verdict ok">That is pass ' + dates.length + " of " + GRAD_CFG.needPasses + ". Pass once more on a different day.</p>";
+    } else html += '<p class="muted">You can retake it any time. It draws charts it has used least.</p>';
+    html += examMistakeHtml(ses);
+    var dd = examDay();
+    if (dd) {
+      var picks = [], lastSide = null;
+      for (var k = 0; k < dd.play; k++) {
+        var pk = ses.b.picks[k];
+        if (pk && pk.indexOf("T:") === 0) { var ts = pk.slice(2); picks.push(wantOfChar(dd.wants.charAt(k)).action === ts ? ts : "W"); }
+        else if (pk === "L" || pk === "S") picks.push(pk);
+        else picks.push("W");
+      }
+      var corr = replayCorrections(dd, { picks: picks });
+      html += '<p class="prompt">Part B: the day, with your trades and the taught entries.</p><div class="chart">' + drawChart(asScenario(dd, dd.bars.length), dd.bars.length, "look", false, null, corr || undefined) + "</div>";
+      if (corr && corr.line) html += '<p class="corr-line">' + esc(corr.line) + "</p>";
+    }
+    if (!g.gradAt || !ev.pass) html += '<button type="button" class="opt tone-long" id="gr-again">' + (ev.pass ? "Take another (a different day)" : "Take it again") + "</button>";
+    html += '<button type="button" class="opt tone-none" id="gr-hub-done">Back</button></div>';
+    return html;
+  }
+
+  function renderGrad() {
+    var g = gradState(), ses = g.session;
+    if (ui.gradScreen === "exam" && ses && (ses.phase === "A" || ses.phase === "B" || ses.phase === "result" || ses.phase === "none")) return renderGradExam(ses);
+    return renderGradHub();
+  }
+
+  /* ---------- Live practice screen ---------- */
+  function liveCallRowHtml(c, i, rec) {
+    var side = c.side === "L" ? "long" : c.side === "S" ? "short" : "";
+    var t = c.type === "none" ? "No trade" : (c.type === "gg" ? "Golden Gate " : "Trigger ") + side;
+    var line = esc(c.time) + " · " + esc(t);
+    if (c.type !== "none" && c.entry != null && c.stop != null && isFinite(c.entry) && isFinite(c.stop)) {
+      var risk = Math.abs(c.entry - c.stop);
+      line += " · entry " + esc(fmt(c.entry)) + " · stop " + esc(fmt(c.stop)) + " · risk " + esc(fmt(risk)) + " pts";
+      if (rec.pdc && rec.atr && risk > 0) {
+        var lv = levelsOf(rec.pdc, rec.atr);
+        var tgt = c.side === "L" ? lv.p618 : lv.m618;
+        var rr = Math.abs(tgt - c.entry) / risk;
+        line += " · 61.8 is " + rr.toFixed(1) + "R away";
+      }
+    }
+    if (c.type === "none" && c.reason) line += " · " + esc(asideLabel(c.reason));
+    var res = c.result === "loss" ? " · marked loss" : c.result === "win" ? " · marked win" : "";
+    var h = "<li>" + line + esc(res) + ' <button type="button" class="learn-link" data-lv-del="' + i + '">remove</button>';
+    if (c.type !== "none") h += ' <button type="button" class="learn-link" data-lv-res="' + i + ':loss">loss</button> <button type="button" class="learn-link" data-lv-res="' + i + ':win">win</button>';
+    return h + "</li>";
+  }
+
+  function liveGradedHtml(rec) {
+    var gd = rec.graded;
+    var h = '<h3>Graded</h3><div class="verdict ' + (gd.process >= 0.85 && !gd.falseTakes && !gd.ruleBreaks ? "ok" : "bad") + '">Process ' + Math.round(gd.process * 100) + "% (" + gd.okN + " of " + gd.nN + " checks) · taught-plan R " + esc(fmtR(gd.netR)) + "</div>";
+    h += '<p class="muted">Setups in the day: ' + gd.signals + " · caught on time: " + gd.onTime + " · missed: " + gd.missed + " · false takes: " + gd.falseTakes + " · late: " + gd.late + " · early: " + gd.early + " · wrong side: " + gd.wrongSide + " · 2-loss rule breaks: " + gd.ruleBreaks + "</p>";
+    if (gd.meta && gd.meta.partial) h += '<p class="muted">The day is not finished in your data, so only the candles up to the last one were graded.</p>';
+    if (gd.meta && gd.meta.coldEma) h += '<p class="muted">There were few candles before the open, so the 8/21/34 may differ slightly from your chart. Paste more history for a closer match.</p>';
+    h += '<ul class="rules">';
+    gd.calls.forEach(function (c) {
+      var lab = c.status === "on-time" ? "on time" : c.status === "right-wait" ? "right to wait" : c.status === "passed-setup" ? "passed on a setup" : c.status;
+      h += "<li><strong>" + esc(c.time) + " " + esc(c.type === "none" ? "no trade" : c.type + " " + (c.side === "L" ? "long" : "short")) + "</strong>: " + esc(lab) + (c.r != null ? " · " + esc(fmtR(c.r)) + " on the taught plan" : "") + (c.notes.length ? " — " + esc(c.notes.join(" ")) : "") + "</li>";
+    });
+    gd.missedWins.forEach(function (w) {
+      h += "<li><strong>Missed:</strong> a " + esc(kindLabel(w.want.kind, w.want.action)) + " was live from the bar that closed at " + esc(w.when) + ".</li>";
+    });
+    h += "</ul>";
+    return h;
+  }
+
+  function renderLive() {
+    var date = ui.liveDate || liveToday();
+    var rec = liveSetRecord(date);
+    var inst = LIVE_INSTS.filter(function (x) { return x.v === rec.inst; })[0] || LIVE_INSTS[0];
+    var html = '<div class="stage"><h2>Live practice</h2>';
+    html += '<p class="muted">What this grades: your call against the taught rules on the real candles, after the close. It does not see your broker fills, slippage, news, or anything outside the 15-minute bars and the levels you enter. It is practice grading, not trade advice.</p>';
+    html += "<h3>1 · Today’s map</h3>";
+    html += '<p class="muted">Before the open, read the previous close and the +1 ATR price off your Saty ATR Levels (day mode). ATR is the +1 ATR price minus the previous close.</p>';
+    html += '<div class="lv-form"><label>Date (Pacific) <input type="date" id="lv-date" value="' + esc(date) + '"></label>';
+    html += '<label>Instrument <select id="lv-inst">' + LIVE_INSTS.map(function (x) { return '<option value="' + x.v + '"' + (x.v === rec.inst ? " selected" : "") + ">" + esc(x.l) + "</option>"; }).join("") + "</select></label>";
+    html += '<label>Previous close <input type="number" step="any" inputmode="decimal" id="lv-pdc" value="' + (rec.pdc != null ? esc(rec.pdc) : "") + '"></label>';
+    html += '<label>ATR (points) <input type="number" step="any" inputmode="decimal" id="lv-atr" value="' + (rec.atr != null ? esc(rec.atr) : "") + '"></label></div>';
+    html += '<button type="button" class="opt tone-long" id="lv-save">Save the map</button>';
+    if (rec.pdc != null && rec.atr != null && rec.atr > 0) {
+      html += '<p class="ran-cue">Levels for the alerts (round to the contract tick):</p><ul class="rules">';
+      liveLevelRows(rec.pdc, rec.atr).forEach(function (r) { html += "<li>" + esc(r[0]) + ": <strong>" + esc(fmt(r[1])) + "</strong></li>"; });
+      html += "</ul>";
+    }
+    html += "<h3>2 · Log your call</h3>";
+    var losses = (rec.calls || []).filter(function (c) { return c.result === "loss"; }).length;
+    if (losses >= L2_LOSS_STOP) html += '<p class="verdict bad">Two losses marked. Your rule says you are done for the day.</p>';
+    html += '<div class="lv-form"><label>Setup <select id="lv-type"><option value="gg">Golden Gate</option><option value="tr">Trigger (first close)</option><option value="none">No trade</option></select></label>';
+    html += '<label>Direction <select id="lv-side"><option value="L">Long</option><option value="S">Short</option></select></label>';
+    html += '<label>Time (Pacific) <input type="time" id="lv-time" value="' + esc(("0" + ptParts(Date.now()).h).slice(-2) + ":" + ("0" + ptParts(Date.now()).m).slice(-2)) + '"></label>';
+    html += '<label>Entry price <input type="number" step="any" inputmode="decimal" id="lv-entry"></label>';
+    html += '<label>Stop price <input type="number" step="any" inputmode="decimal" id="lv-stop"></label>';
+    html += '<label>First target <select id="lv-target"><option value="618">61.8 (official)</option><option value="382">38.2</option><option value="100">1 ATR</option></select></label>';
+    html += '<label>If no trade, why <select id="lv-reason"><option value="">(skip)</option>' + ASIDE_OPTS.filter(function (o) { return o.v !== "none"; }).map(function (o) { return '<option value="' + o.v + '">' + esc(o.l) + "</option>"; }).join("") + "</select></label></div>";
+    html += '<p class="muted">Log it at the bar close you acted on. The time is the time you decided, not the candle’s start.</p>';
+    html += '<button type="button" class="opt tone-long" id="lv-add">Log this call</button>';
+    if ((rec.calls || []).length) {
+      html += '<ul class="rules">';
+      rec.calls.forEach(function (c, i) { html += liveCallRowHtml(c, i, rec); });
+      html += "</ul>";
+    }
+    html += "<h3>3 · After the close: grade it</h3>";
+    html += '<p class="muted">Free, no key: open the public candle page for ' + esc(inst.sym) + " in a new tab, select all, copy, and paste it below. It is an unofficial Yahoo page that can change or limit requests, and it is for your own practice use. Any 15-minute (or finer) candle CSV works too, for example an export from your broker.</p>";
+    var url = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(inst.sym) + "?interval=15m&range=5d";
+    html += '<p><a href="' + esc(url) + '" target="_blank" rel="noopener">Open the candle page for ' + esc(inst.sym) + "</a></p>";
+    html += '<div class="lv-form"><label>If you paste a CSV without a time zone, it is <select id="lv-tz"><option value="PT">Pacific</option><option value="ET">Eastern</option><option value="UTC">UTC</option></select></label></div>';
+    html += '<textarea id="lv-paste" rows="5" placeholder="Paste the candle page text or CSV rows (time, open, high, low, close) here"></textarea>';
+    html += '<p class="muted" id="lv-msg">' + (ui.liveMsg ? esc(ui.liveMsg) : (rec.bars ? "Candles saved for this date (" + rec.bars.length + " bars)." : "")) + "</p>";
+    html += '<button type="button" class="opt tone-long" id="lv-grade">Read the candles and grade my day</button>';
+    if (rec.graded) html += liveGradedHtml(rec);
+    if (rec.graded && rec.bars) {
+      var built = liveBuild(rec, liveLoadBars(rec));
+      if (!built.err) {
+        var picks = [];
+        for (var k = 0; k < built.day.play; k++) picks.push("W");
+        rec.graded.calls.forEach(function (c) { if (c.k != null && c.k >= 0 && c.type !== "none" && c.side) picks[c.k] = c.side; });
+        var corr = replayCorrections(built.day, { picks: picks });
+        html += '<div class="chart">' + drawChart(asScenario(built.day, built.day.bars.length), built.day.bars.length, "look", false, null, corr || undefined) + '<div class="caption">Your day with the taught entries marked.</div></div>';
+        if (corr && corr.line) html += '<p class="corr-line">' + esc(corr.line) + "</p>";
+      }
+    }
+    var past = Object.keys(liveState().days).sort().reverse().filter(function (d) { return liveState().days[d].graded; });
+    if (past.length) {
+      html += '<h3>Graded days</h3><ul class="rules">';
+      past.slice(0, 8).forEach(function (d) { var g2 = liveState().days[d].graded; html += "<li>" + esc(d) + ": process " + Math.round(g2.process * 100) + "% · R " + esc(fmtR(g2.netR)) + " · missed " + g2.missed + " · false " + g2.falseTakes + "</li>"; });
+      html += "</ul>";
+    }
+    html += '<button type="button" class="opt tone-none" id="gr-hub">Back</button></div>';
+    return html;
+  }
+
+  function renderGoLive() {
+    var rd = gradReadiness();
+    var html = '<div class="stage"><h2>Going live: TradingView, alerts, risk rules</h2>';
+    html += '<p class="muted">A practice plan, not advice. Plan limits below are from TradingView’s pricing page as reported in November 2026. Check them before you rely on them.</p>';
+    html += "<h3>1 · The chart</h3><ul class=\"rules\">";
+    html += "<li>Use a 15-minute chart of the micro future you will trade (MNQ or MES). Add the two Saty indicators: <strong>Saty ATR Levels</strong> (day mode) and <strong>Saty Pivot Ribbon</strong>. The free plan allows two indicators per chart, which is exactly these two.</li>";
+    html += "<li>Look at the same 8/21/34 ribbon and the 23.6 / 38.2 / 61.8 / 1 ATR levels this app drills. The 13 and 48 are for Vomy.</li>";
+    html += "<li>Each morning, copy the previous close and the +1 ATR price into <em>Live practice → Today’s map</em>. It prints the exact alert prices.</li></ul>";
+    html += "<h3>2 · Alerts (what free allows)</h3><ul class=\"rules\">";
+    html += "<li>The free plan has <strong>3 price alerts and no indicator alerts</strong>. Use them as a heads-up, not a signal: +23.6 call trigger, −23.6 put trigger, and the previous close. A price alert fires on touch, so you still wait for the 15-minute <strong>close</strong> through the level before you act.</li>";
+    html += "<li>A paid plan adds indicator alerts with <strong>once per bar close</strong>, which matches the rule “triggers need a 15-minute close.” It is optional. The app does not need it.</li>";
+    html += "<li>Set the alert to notify you on your phone, and add a short note with the plan (“close through +23.6, ribbon green, 61.8 target”).</li></ul>";
+    html += "<h3>3 · Risk rules, written before the open</h3><ul class=\"rules\">";
+    html += "<li><strong>Stop:</strong> the taught first stop only. Golden Gate: a close back beyond the 8. Trigger: a close back inside the trigger. Decide the size from that distance, before you enter.</li>";
+    html += "<li><strong>Size:</strong> one micro contract until the live practice log shows a clean month. Risk per trade is a fixed dollar amount you pick when calm, and the app prints your risk in points on every logged call.</li>";
+    html += "<li><strong>Targets:</strong> 61.8 first. Runner to 1 ATR is optional.</li>";
+    html += "<li><strong>Two losses and you are done</strong> for the day. A daily loss limit of about 2.5R is a hard stop. Mark each loss in Live practice so the app shows the banner.</li>";
+    html += "<li><strong>No trade</strong> is a position. Inside the triggers, twisted ribbon, counter-trend, a break that did not hold the 8, 61.8 already tagged, or already at 1 ATR: you stand aside.</li>";
+    html += "<li><strong>Paper first.</strong> Use a simulator or TradingView paper trading for the first weeks, and keep logging calls here.</li></ul>";
+    html += "<h3>4 · Before real money</h3><ul class=\"rules\">";
+    rd.items.forEach(function (it) { html += "<li>" + (it.ok ? "✓ " : "· ") + esc(it.t) + "</li>"; });
+    html += "</ul><p class=\"ran-cue\">" + esc(rd.verdict) + "</p>";
+    html += '<button type="button" class="opt tone-none" id="gr-hub">Back</button></div>';
+    return html;
+  }
+
+  /* ---------- Readiness ---------- */
+  function liveAgg() {
+    var days = liveState().days, a = { n: 0, proc: 0, r: 0, missed: 0, falseTakes: 0, breaks: 0, signals: 0 };
+    Object.keys(days).forEach(function (d) {
+      var g = days[d].graded;
+      if (!g) return;
+      a.n += 1; a.proc += g.process; a.r += g.netR; a.missed += g.missed; a.falseTakes += g.falseTakes; a.breaks += g.ruleBreaks; a.signals += g.signals;
+    });
+    a.procAvg = a.n ? a.proc / a.n : 0;
+    return a;
+  }
+
+  function gradReadiness() {
+    var g = gradState(), items = [], L = save.l2 || emptyL2();
+    var whyOk = !!g.why.passedAt;
+    items.push({ ok: whyOk, t: "Understanding check: " + (whyOk ? "passed (best " + g.why.best + "/" + GRAD_CFG.whyN + ")" : (g.why.last ? "last " + g.why.last.ok + "/" + g.why.last.n + ", need " + GRAD_CFG.whyPass : "not taken")) });
+    var dates = examPassDates();
+    var exOk = dates.length >= GRAD_CFG.needPasses;
+    var lastEx = (g.exams || [])[(g.exams || []).length - 1];
+    items.push({ ok: exOk, t: "Final exam: " + Math.min(dates.length, GRAD_CFG.needPasses) + " of " + GRAD_CFG.needPasses + " passes on separate days" + (lastEx ? " (last: process " + Math.round(lastEx.process * 100) + "%, missed " + Math.round(lastEx.missRate * 100) + "%, false takes " + lastEx.falseTakes + ", " + fmtR(lastEx.netR) + ")" : "") });
+    var recent = (L.trades || []).slice(-60), ok = 0, n = 0;
+    recent.forEach(function (t) { if (!t || !t.process) return; Object.keys(t.process).forEach(function (k) { n += 1; if (t.process[k]) ok += 1; }); });
+    var allP = false;
+    if (!n && L.processN) { ok = L.processOk; n = L.processN; allP = true; }
+    var l2p = n ? ok / n : 0;
+    items.push({ ok: n >= 30 && l2p >= 0.85, t: "Level 2 process, " + (allP ? "all practice" : "last " + recent.length + " trades") + ": " + (n ? Math.round(l2p * 100) + "%" : "none yet") + " (need 85%)" });
+    var leaks = activeLeaks(save);
+    items.push({ ok: leaks.length === 0, t: "Active leaks: " + (leaks.length ? leaks.map(function (x) { return LEAK_LABEL[x.id]; }).join("; ") : "none flagged") });
+    var RP = save.replay || emptyReplay();
+    var sig = RP.onTime + RP.missed;
+    var missRate = sig ? RP.missed / sig : 1;
+    items.push({ ok: sig >= 20 && missRate <= 0.3, t: "Day replay missed-setup rate: " + (sig ? Math.round(missRate * 100) + "% (" + RP.missed + " of " + sig + ")" : "no data") + " (need ≤ 30%)" });
+    var la = liveAgg();
+    var liveOk = la.n >= 5 && la.procAvg >= 0.85 && la.breaks === 0 && la.falseTakes <= 1;
+    items.push({ ok: liveOk, t: "Live practice: " + la.n + " graded day" + (la.n === 1 ? "" : "s") + (la.n ? ", average process " + Math.round(la.procAvg * 100) + "%, net " + fmtR(la.r) + ", missed " + la.missed + ", false takes " + la.falseTakes : "") + " (need 5 days at 85%, no rule breaks)" });
+    var done = items.filter(function (x) { return x.ok; }).length;
+    var verdict;
+    if (!whyOk) verdict = "Not ready: pass the understanding check first.";
+    else if (!exOk) verdict = "Not ready: the final exam still needs " + (GRAD_CFG.needPasses - dates.length) + " pass" + (GRAD_CFG.needPasses - dates.length === 1 ? "" : "es") + " on separate days.";
+    else if (!liveOk) verdict = "Education finished. Next: live practice on paper until 5 clean graded days.";
+    else if (done < items.length) verdict = "Close. Fix the open items above, then trade one micro contract.";
+    else verdict = "Ready to trade one micro contract with the written rules. Practice results are not a promise of profit.";
+    return { items: items, verdict: verdict, done: done };
+  }
+
+  function readinessLines() {
+    var rd = gradReadiness();
+    var lines = ["", "Readiness (" + rd.done + " of " + rd.items.length + " checks)"];
+    rd.items.forEach(function (it) { lines.push((it.ok ? "✓ " : "• ") + it.t); });
+    lines.push("Verdict: " + rd.verdict);
+    var g = gradState();
+    lines.push("Held back for the final exam: " + ((g.held && g.held.charts.length) || 0) + " charts, " + ((g.held && g.held.days.length) || 0) + " days (never shown in practice)");
+    return lines;
+  }
+
+  /* ---------- binds ---------- */
+  function gradBind() {
+    function h(id, fn) { var n = el(id); if (n) n.onclick = fn; }
+    function toHub() { gradClear(); ui.view = "grad"; ui.gradScreen = "hub"; writeSave(save); render(); }
+    h("gr-hub", toHub);
+    h("gr-hub-done", function () { var g = gradState(); if (g.session && g.session.phase === "result") g.session = null; toHub(); });
+    h("gr-back", function () { gradClear(); if (ui.view === "grad") { ui.view = "learn"; } else { ui.view = "grad"; ui.gradScreen = "hub"; } writeSave(save); render(); });
+    h("gr-open-why", function () { ui.view = "why"; gradState().why.session = null; render(); });
+    h("gr-open-exam", function () { ui.view = "grad"; ui.gradScreen = "hub"; render(); });
+    h("gr-open-live", function () { ui.view = "live"; render(); });
+    h("gr-open-plan", function () { ui.view = "golive"; render(); });
+    h("gr-start-exam", function () { examStart(); ui.gradScreen = "exam"; render(); });
+    h("gr-resume", function () { var ses = gradState().session; if (ses) examResetItem(ses); ui.gradScreen = "exam"; render(); });
+    h("gr-again", function () { var g = gradState(); g.session = null; examStart(); ui.gradScreen = "exam"; render(); });
+    h("why-start", function () { whyStart(); render(); });
+    h("why-next", function () { whyNext(); });
+    h("gr-L", function () { examDecide("L"); });
+    h("gr-S", function () { examDecide("S"); });
+    h("gr-N", function () { examDecide("N"); });
+    h("gr-bW", function () { examBarDecide("W", false); });
+    h("gr-bL", function () { examBarDecide("L", false); });
+    h("gr-bS", function () { examBarDecide("S", false); });
+    h("gr-brest", function () { examBarRest(); });
+    var q;
+    q = document.querySelectorAll("[data-why]");
+    for (var a = 0; a < q.length; a++) q[a].onclick = (function (v) { return function () { whyAnswer(v); }; })(q[a].getAttribute("data-why"));
+    q = document.querySelectorAll("[data-gr-reason]");
+    for (var b = 0; b < q.length; b++) q[b].onclick = (function (v) { return function () { examReason(v); }; })(q[b].getAttribute("data-gr-reason"));
+    q = document.querySelectorAll("[data-gr-stop]");
+    for (var c = 0; c < q.length; c++) q[c].onclick = (function (v) { return function () { examStop(v); }; })(q[c].getAttribute("data-gr-stop"));
+    q = document.querySelectorAll("[data-gr-tgt]");
+    for (var d = 0; d < q.length; d++) q[d].onclick = (function (v) { return function () { examTarget(v); }; })(q[d].getAttribute("data-gr-tgt"));
+    /* live */
+    function val(id) { var n = el(id); return n ? n.value : ""; }
+    h("lv-save", function () {
+      var date = val("lv-date") || liveToday();
+      var rec = liveSetRecord(date);
+      rec.inst = val("lv-inst") || "MNQ";
+      var pdc = parseFloat(val("lv-pdc")), atr = parseFloat(val("lv-atr"));
+      rec.pdc = isFinite(pdc) ? pdc : null;
+      rec.atr = isFinite(atr) && atr > 0 ? atr : null;
+      ui.liveDate = date;
+      ui.liveMsg = rec.pdc != null && rec.atr != null ? "" : "Enter both the previous close and the ATR.";
+      writeSave(save);
+      render();
+    });
+    h("lv-add", function () {
+      var date = val("lv-date") || ui.liveDate || liveToday();
+      var rec = liveSetRecord(date);
+      var type = val("lv-type"), side = val("lv-side"), time = val("lv-time");
+      var entry = parseFloat(val("lv-entry")), stop = parseFloat(val("lv-stop"));
+      if (!/^\d{1,2}:\d{2}$/.test(time)) { ui.liveMsg = "Enter the time you decided."; render(); return; }
+      if (type !== "none" && !(isFinite(entry) && isFinite(stop))) { ui.liveMsg = "Enter your entry and stop for a trade."; render(); return; }
+      rec.calls = (rec.calls || []).concat([{
+        id: "c" + Date.now(), type: type, side: type === "none" ? null : side, time: time,
+        entry: isFinite(entry) ? entry : null, stop: isFinite(stop) ? stop : null, target: val("lv-target") || "618", reason: val("lv-reason") || null, result: null
+      }]);
+      ui.liveDate = date; ui.liveMsg = "";
+      livePrune(); writeSave(save); render();
+    });
+    q = document.querySelectorAll("[data-lv-del]");
+    for (var e = 0; e < q.length; e++) q[e].onclick = (function (i) { return function () { var rec = liveSetRecord(ui.liveDate || liveToday()); rec.calls.splice(i, 1); writeSave(save); render(); }; })(parseInt(q[e].getAttribute("data-lv-del"), 10));
+    q = document.querySelectorAll("[data-lv-res]");
+    for (var f = 0; f < q.length; f++) q[f].onclick = (function (spec) { return function () { var p = spec.split(":"); var rec = liveSetRecord(ui.liveDate || liveToday()); var c = rec.calls[parseInt(p[0], 10)]; if (c) c.result = c.result === p[1] ? null : p[1]; writeSave(save); render(); }; })(q[f].getAttribute("data-lv-res"));
+    h("lv-grade", function () {
+      var date = val("lv-date") || ui.liveDate || liveToday();
+      var rec = liveSetRecord(date);
+      var txt = val("lv-paste");
+      if (txt.trim()) {
+        var parsed = liveParseBars(txt, val("lv-tz"));
+        if (parsed.err) { ui.liveMsg = parsed.err; render(); return; }
+        liveStoreBars(rec, parsed.bars, date);
+        ui.liveMsg = "Read " + parsed.bars.length + " candles. " + (parsed.note || "");
+      }
+      var res = liveRunGrade(date);
+      if (res.err) ui.liveMsg = res.err;
+      else ui.liveMsg = (ui.liveMsg || "") + " Graded.";
+      ui.liveDate = date;
+      livePrune(); writeSave(save); render();
+    });
+    h("lv-date", null);
+    var dn = el("lv-date");
+    if (dn) dn.onchange = function () { ui.liveDate = dn.value || liveToday(); ui.liveMsg = ""; render(); };
+    if (ui.view === "grad" && ui.gradScreen === "exam") {
+      var ses = gradState().session;
+      if (ses && (ses.phase === "A" || ses.phase === "B")) gradClockStart();
+    }
+  }
+
+  gradInit();
+
   window.__spotter = {
+    grad: {
+      cfg: GRAD_CFG, state: gradState, init: gradInit, heldCharts: gradHeldCharts, heldDays: gradHeldDays, buildHeld: gradBuildHeld,
+      why: { start: whyStart, answer: whyAnswer, next: whyNext, cur: whyCur },
+      exam: { start: examStart, decide: examDecide, reason: examReason, stop: examStop, target: examTarget, bar: examBarDecide, rest: examBarRest, timeout: examTimeout, evaluate: examEvaluate, chart: examChart, day: examDay, passDates: examPassDates, unlocked: examUnlocked },
+      readiness: gradReadiness, readinessLines: readinessLines, render: renderGrad, bind: gradBind,
+      live: { parse: liveParseBars, build: liveBuild, grade: liveGrade, record: liveSetRecord, run: liveRunGrade, store: liveStoreBars, classify: liveClassify, today: liveToday, state: liveState, render: renderLive, levels: liveLevelRows },
+      dayFull: gradDayFull, renderPlan: renderGoLive, renderWhy: renderWhy, l2SetupOf: l2SetupOf, l2CorrectStop: l2CorrectStop, l2CorrectTarget: l2CorrectTarget, asideReason: asideReason, wantOfChar: wantOfChar, l2StopLevels: l2StopLevels, l2TargetLevels: l2TargetLevels, whyHtml: renderWhy
+    },
     getSave: function () { return save; },
     getUi: function () { return ui; },
     current: current,
     qid: qidNow,
-    all: ALL,
+    all: ALL_FULL,
+    practice: function () { return ALL; },
+    practiceDays: function () { return DAYS; },
     key: STORAGE_KEY,
     pick: onPick,
     gotIt: onGotIt,
@@ -6987,7 +8758,7 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     l2Stop: l2ChooseStop,
     l2Target: l2ChooseTarget,
     l2Continue: l2AfterOutcome,
-    l2Setup: function () { var s = l2Current(); return s ? l2SetupOf(s) : null; },
+    l2Sim: l2Simulate, l2Setup: function () { var s = l2Current(); return s ? l2SetupOf(s) : null; },
     l2Current: l2Current,
     noTradeReason: function (s) { s = s || current() || l2Current(); return s ? noTradeReason(s) : null; },
     noTradeDetail: function (s) { s = s || current() || l2Current(); return s ? noTradeDetail(s) : null; },
@@ -7031,7 +8802,7 @@ d172|E|jzbu|np5|4be|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     replayLastById: replayLastById,
     l2Aside: l2AsidePick,
     l2AsideFix: l2AsideFix,
-    days: DAYS,
+    days: DAYS_FULL,
     replayState: replayState,
     replayStart: function (force) { replayStart(!!force); render(); },
     replayOpen: function (id) {
