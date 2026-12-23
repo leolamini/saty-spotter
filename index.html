@@ -232,6 +232,33 @@ body {
 .cite { font-size: 13px; color: var(--muted); }
 .cite a { color: var(--blue); }
 
+/* ---------- Responsive layout: phone stays one column; wide screens use the width ---------- */
+.chart svg { max-height: none; }
+.chart svg text { font-variant-numeric: tabular-nums; }
+@media (min-width: 700px) {
+  #app { max-width: 960px; padding: 10px 20px 28px; }
+  .prompt { font-size: 18px; }
+}
+@media (min-width: 1000px) {
+  #app { max-width: 1760px; padding: 10px 24px 32px; }
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .stage:has(> .chart) { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); column-gap: 28px; align-items: start; }
+  .stage:has(> .chart) > * { grid-column: 2; min-width: 0; }
+  .stage:has(> .chart) > .chart { grid-column: 1; }
+  .stage:has(> .chart):not(:has(> .chart ~ .chart)) > .chart { grid-row: 1 / span 40; }
+  .stage:has(> .chart) > :not(.chart) { align-self: start; }
+  .stage:has(> .chart) > h2, .stage:has(> .chart) > .exam-badge { grid-column: 1 / -1; }
+  .stage:has(> .chart):has(> .chart ~ .chart) { grid-template-columns: minmax(0, 1fr); }
+  .stage:has(> .chart):has(> .chart ~ .chart) > * { grid-column: 1; }
+  .learn { max-width: 1180px; margin: 0 auto; }
+  .learn .pair { gap: 22px; }
+  .caption { font-size: 13px; }
+  .strip { font-size: 13px; }
+  .lesson p, .learn .rules li { font-size: 16px; }
+  .opt { font-size: 18px; }
+  .muted { font-size: 15px; }
+}
+
 </style>
 </head>
 <body>
@@ -2109,7 +2136,8 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       }
       if (miss) extra += " Price never tagged 61.8 on this chart — the closest extreme was " + fmtPts(miss.pts) + " points short.";
       if (later) extra += " 61.8 was first tagged after the decision bar (" + later.when + "); that does not count.";
-      return "No trade — it tagged the Golden Gate (38.2) and pulled back, but it did not hold the ribbon." + extra;
+      var hcN = holdCloseText(s);
+      return "No trade — it tagged the Golden Gate (38.2) and pulled back, but it did not hold the 8." + extra + (hcN ? " " + hcN : "");
     }
     if (why === "stale — no usable Golden Gate") {
       var miss2 = closest618Shortfall(s);
@@ -2437,7 +2465,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
           ? "Golden Gate is the 38.2 level. Once tagged, there is about a 60% chance of reaching 61.8, and 61.8 has not been tagged yet. The pull here is a recapture of the " + (ribbonSide(s) === "short" ? "put" : "call") + " trigger, not a wick of the 8 — a trigger recapture still counts, and the close held."
           : "Golden Gate is the 38.2 level. Once tagged, there is about a 60% chance of reaching 61.8, and 61.8 has not been tagged yet. This one also has a ribbon pullback with trend — a typical entry.")
         : s.tag === "nh"
-          ? "It tagged the Golden Gate (38.2), but it did not hold the ribbon. That is not a usable GG entry."
+          ? "It tagged the Golden Gate (38.2), but it did not hold the 8. That is not a usable GG entry."
           : "The Golden Gate is 38.2. A typical entry is a pullback to the ribbon (8 / 21 / 34) with clear trend, targeting the 61.8 Golden FIB — and only if 61.8 has not already been tagged.",
       "Official first target is 61.8 (Golden FIB). Once 61.8 has been tagged, the Golden Gate is done (stale), even if price comes back. Full range is 1 ATR."
     ];
@@ -2940,6 +2968,32 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     return '<div class="chip neither">NEITHER · ' + esc(neitherWhyShort(s)) + "</div>";
   }
 
+  /* Hold vs didn't hold, spelled out on the decision close (t418) */
+  function fmtPx(p) { return Number(p).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function holdCloseText(s) {
+    var side = ribbonSide(s);
+    if (side !== "long" && side !== "short") return "";
+    var last = s.bars[N_VIS - 1];
+    var lv = s.levels;
+    var trig = side === "short" ? lv.mTrig : lv.pTrig;
+    var trigName = side === "short" ? "put" : "call";
+    var beyond8 = side === "long" ? last.c - last.e8 : last.e8 - last.c; /* >0 = close on the trend side of the 8 */
+    var beyondTrig = side === "long" ? last.c >= trig : last.c <= trig;
+    var held = beyondTrig && beyond8 >= -0.25;
+    var t = "Decision close " + fmtPx(last.c) + " vs the 8 EMA " + fmtPx(last.e8) + ": ";
+    if (beyond8 >= 0.005) t += fmtPts(beyond8) + " on the " + side + " side of the 8";
+    else if (beyond8 <= -0.005) t += fmtPts(-beyond8) + " past the 8, on the wrong side";
+    else t += "right on the 8";
+    t += ". ";
+    if (held && beyond8 < -0.005) t += "That is within one tick (0.25), so it counts as held. ";
+    else if (held) t += "Held. ";
+    else if (!beyondTrig) t += "The close is back inside the " + trigName + " trigger, so it did not hold. ";
+    else if (beyond8 < -0.25 - 0.0001) t += "That is more than one tick (0.25) past the 8, so it did not hold. ";
+    else t += "Did not hold. ";
+    t += "Only the decision bar's close counts: a wick through the 8 is fine, and earlier closes past the 8 don't matter if the decision close is back on the 8's side.";
+    return t;
+  }
+
   function ggChipsHtml(s) {
     var chk = ggChecks(s);
     var side = ribbonSide(s) || "long";
@@ -2952,7 +3006,17 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     var h = '<div class="gg-checks">';
     h += chip(chk.tagged, "38.2 tagged" + (chk.tagged && how382 ? (how382 === "wick" ? " (a wick counts)" : " (closed through; a wick would count too)") : ""));
     h += chip(chk.pulled, pullCheckLabel(chk) + (chk.pulled && chk.kind !== "trigger" && how8 ? " (" + how8 + ")" : ""));
-    h += chip(chk.held, "Held on the close, still beyond the trigger");
+    var holdBit = "";
+    (function () {
+      var sd = ribbonSide(s);
+      if (sd !== "long" && sd !== "short") return;
+      var lb = s.bars[N_VIS - 1];
+      var d = sd === "long" ? lb.c - lb.e8 : lb.e8 - lb.c;
+      if (d >= 0.005) holdBit = " (close " + fmtPts(d) + " on the 8's side)";
+      else if (d <= -0.005) holdBit = chk.held ? " (close " + fmtPts(-d) + " past the 8, within one tick)" : " (close " + fmtPts(-d) + " past the 8)";
+      else holdBit = " (close right on the 8)";
+    })();
+    h += chip(chk.held, (chk.held ? "Held on the decision close" : "Did not hold: decision close back past the 8") + holdBit);
     h += chip(!tagged618, tagged618 ? "61.8 already tagged — GG done" : "61.8 not tagged yet" + (miss ? " (" + fmtPts(miss.pts) + " pts short)" : ""));
     h += "</div>";
     return h;
@@ -3313,6 +3377,350 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
+  /* ---------- Responsive chart sizing: 1 SVG unit = 1 CSS px, so text keeps its real size ---------- */
+  var chartWHint = 0;      /* measured width of the first (main) chart from the last render */
+  var chartWHints = {};    /* measured width of every chart, by its order in the page */
+  var chartSeq = 0;        /* chart counter within one render */
+  var chartSideHint = 0;   /* measured side-panel width on wide screens */
+  var chartFits = 0;
+  var chartLastVW = 0;
+
+  function viewportW() { return (typeof window !== "undefined" && window.innerWidth) || 390; }
+  function viewportH() { return (typeof window !== "undefined" && window.innerHeight) || 800; }
+  function isWide() { return viewportW() >= 1000; }
+
+  function chartTargetW(kind) {
+    var vw = viewportW();
+    var idx = chartSeq++;
+    if (chartWHints[idx] > 0) return chartWHints[idx];
+    if (idx > 0) return chartTargetW0(kind);
+    if (chartWHint > 0) return chartWHint;
+    return chartTargetW0(kind);
+  }
+  function chartTargetW0(kind) {
+    var vw = viewportW();
+    if (vw >= 1000) return Math.max(520, vw - 48 - 400 - 28);
+    return Math.max(260, vw - 28);
+  }
+
+  function chartFontPx() {
+    var vw = viewportW();
+    if (vw >= 1000) return 14;
+    if (vw >= 700) return 13;
+    return 12;
+  }
+
+  function layoutSvg(svg, compact, kind) {
+    var m = /viewBox="0 0 ([0-9.]+) ([0-9.]+)"/.exec(svg);
+    if (!m) return svg;
+    var W0 = parseFloat(m[1]), H0 = parseFloat(m[2]);
+    var W = chartTargetW(kind);
+    var vw = viewportW(), vh = viewportH();
+    var wide = vw >= 1000;
+    var H;
+    if (kind === "hourly") {
+      H = wide ? Math.round(Math.min(300, Math.max(200, vh * 0.26))) : Math.round(Math.min(210, Math.max(160, W * 0.42)));
+    } else if (compact) {
+      H = Math.round(W * (H0 / W0) * (wide ? 1.25 : 1.12));
+      H = Math.max(H, wide ? 260 : 170);
+      if (!wide && W < 700) {
+        /* phone: give the small context chart enough height that level labels can be spread apart */
+        var nl = (svg.match(/<text[^>]*>([+\u2212-]?(\d|GG|Call|Put|PDC|1 ATR)[^<]*)<\/text>/g) || []).length;
+        H = Math.max(H, Math.min(230, 40 + nl * 17));
+      }
+      if (wide) H = Math.min(H, Math.round(vh * 0.5));
+    } else {
+      var ratio = wide ? 0.60 : (vw >= 700 ? 0.66 : 0.80);
+      H = Math.round(W * ratio);
+      var maxH = wide ? Math.round(vh - 150) : Math.round(vh * (vw >= 700 ? 0.66 : 0.62));
+      var minH = wide ? 400 : 270;
+      H = Math.max(Math.min(H, maxH), Math.min(minH, maxH));
+    }
+    var F = chartFontPx();
+    var k = F / 11; /* text scale relative to the original 11px labels */
+    var padL0 = kind === "hourly" ? 8 : 58;
+    var padR0 = kind === "hourly" ? 8 : (kind === "vomy" ? 80 : 86);
+    var padT0 = kind === "hourly" ? 10 : (kind === "vomy" ? 34 : 18);
+    var padB0 = kind === "hourly" ? 10 : (kind === "vomy" ? 20 : 32);
+    var padL = kind === "hourly" ? 8 : Math.round(padL0 * Math.max(1, k));
+    var padR = kind === "hourly" ? 8 : Math.round(padR0 * Math.max(1, k) + (k > 1 ? 6 : 0));
+    var padT = Math.round(padT0 * Math.max(1, k));
+    var padB = Math.round(padB0 * Math.max(1, k));
+    var plotW0 = W0 - padL0 - padR0, plotH0 = H0 - padT0 - padB0;
+    var sx = (W - padL - padR) / plotW0, sy = (H - padT - padB) / plotH0;
+    function mx(x) { return padL + (x - padL0) * sx; }
+    function my(y) { return padT + (y - padT0) * sy; }
+    var lw = wide ? 1.25 : 1.1;
+    function r2(n) { return Math.round(n * 100) / 100; }
+    var texts = [];
+    var out = svg.replace(/<(rect|line|polyline|polygon|circle|text|path|svg)\b([^>]*?)(\/?)>/g, function (all, tag, attrs, selfClose) {
+      if (tag === "svg") {
+        attrs = attrs.replace(/viewBox="[^"]*"/, 'viewBox="0 0 ' + W + " " + H + '"').replace(/\sheight="160"/, "");
+        attrs += ' data-cw="' + W + '" data-kind="' + (kind || "main") + (compact ? "-compact" : "") + '"';
+        return "<svg" + attrs + ">";
+      }
+      var a = {};
+      attrs.replace(/([a-zA-Z0-9_-]+)="([^"]*)"/g, function (_, n, v) { a[n] = v; return _; });
+      function set(n, v) { a[n] = String(v); }
+      if (tag === "rect") {
+        var full = parseFloat(a.width) >= W0 - 0.01 && parseFloat(a.height) >= H0 - 0.01 && parseFloat(a.x) === 0;
+        if (full) { set("width", W); set("height", H); }
+        else {
+          var x0 = parseFloat(a.x), w0 = parseFloat(a.width);
+          var y0 = parseFloat(a.y), h0 = parseFloat(a.height);
+          var band = Math.abs(w0 - plotW0) < 0.01 && Math.abs(x0 - padL0) < 0.01; /* full-plot shading */
+          if (y0 + h0 <= padT0 + 0.01) { set("x", r2(padL + (x0 - padL0) * Math.max(1, k))); set("width", r2(w0 * Math.max(1, k))); } /* legend swatch above the plot */
+          else { set("x", r2(mx(x0))); set("width", r2(w0 * sx)); }
+          var vband = Math.abs(h0 - plotH0) < 0.01 && Math.abs(y0 - padT0) < 0.01;
+          set("y", r2(y0 + h0 <= padT0 + 0.01 ? y0 * Math.max(1, k) : (vband ? padT : my(y0))));
+          set("height", r2(vband ? (H - padT - padB) : h0 * sy));
+          if (band) { set("x", padL); set("width", r2(W - padL - padR)); }
+        }
+      } else if (tag === "line") {
+        var lx1 = parseFloat(a.x1), lx2 = parseFloat(a.x2);
+        set("x1", r2(mx(lx1))); set("x2", r2(mx(lx2)));
+        set("y1", r2(my(parseFloat(a.y1)))); set("y2", r2(my(parseFloat(a.y2))));
+        var horiz = Math.abs(lx2 - lx1) > 0.01 && Math.abs(parseFloat(a.y1) - parseFloat(a.y2)) < 0.01 && Math.abs(Math.abs(lx2 - lx1) - plotW0) < 0.01;
+        if (horiz) { set("x1", padL); set("x2", r2(W - padR)); }
+        var vert = Math.abs(lx2 - lx1) < 0.01 && Math.abs(Math.abs(parseFloat(a.y2) - parseFloat(a.y1)) - plotH0) < 0.01;
+        if (vert) { set("y1", padT); set("y2", r2(H - padB)); }
+      } else if (tag === "polyline" || tag === "polygon") {
+        set("points", a.points.trim().split(/\s+/).map(function (p) {
+          var xy = p.split(",");
+          return r2(mx(parseFloat(xy[0]))) + "," + r2(my(parseFloat(xy[1])));
+        }).join(" "));
+      } else if (tag === "circle") {
+        set("cx", r2(mx(parseFloat(a.cx)))); set("cy", r2(my(parseFloat(a.cy))));
+        set("r", r2(parseFloat(a.r) * Math.max(1, Math.min(k, 1.3))));
+      } else if (tag === "path") {
+        var nums = a.d.match(/[ML]|-?[0-9.]+/g) || [];
+        var d = [], axis = 0;
+        nums.forEach(function (tk) {
+          if (tk === "M" || tk === "L") { d.push(tk); axis = 0; return; }
+          d.push(r2(axis === 0 ? mx(parseFloat(tk)) : my(parseFloat(tk))));
+          axis = 1 - axis;
+        });
+        set("d", d.join(" "));
+      } else if (tag === "text") {
+        var tx = parseFloat(a.x), ty = parseFloat(a.y);
+        var anchor = a["text-anchor"] || "start";
+        var nx;
+        if (tx >= W0 - padR0 - 0.01 && anchor === "start") nx = W - padR + 6 * Math.max(1, k);        /* right-side level labels */
+        else if (tx <= padL0 - 0.01 && anchor === "end") nx = padL - 6;                                  /* left price ticks */
+        else if (ty < padT0 - 0.01) nx = padL + (tx - padL0) * Math.max(1, k);                          /* legend labels keep their spacing with the font */
+        else nx = mx(tx);
+        var ny;
+        if (ty > H0 - padB0 + 0.01) ny = H - padB + (ty - (H0 - padB0)) * Math.max(1, k);              /* captions under the plot */
+        else if (ty < padT0 - 0.01) ny = ty * Math.max(1, k);                                          /* legend above the plot */
+        else ny = my(ty);
+        set("x", r2(nx)); set("y", r2(ny));
+        var fs0 = parseFloat(a["font-size"] || "11");
+        var fs = Math.max(F - 1, fs0 * k);
+        set("font-size", r2(fs));
+        if (a.fill === "#8b949e") set("fill", "#b1bac4");
+        if (a.fill === "#6e7681") set("fill", "#9da7b1");
+        a.__fs = fs; a.__anchor = anchor; a.__tag = tag;
+      }
+      if (a["stroke-width"] && tag !== "text") set("stroke-width", r2(parseFloat(a["stroke-width"]) * lw));
+      if (a.stroke === "#30363d" && tag === "line") set("stroke", "#4a525c");
+      if (a["stroke-dasharray"]) set("stroke-dasharray", a["stroke-dasharray"].split(/\s+/).map(function (v) { return r2(parseFloat(v) * lw); }).join(" "));
+      var s = "<" + tag;
+      Object.keys(a).forEach(function (n) { if (n.indexOf("__") !== 0) s += " " + n + '="' + a[n] + '"'; });
+      s += (selfClose ? "/>" : ">");
+      if (tag === "text") {
+        var close = svg.indexOf("</text>", 0);
+        texts.push(a);
+      }
+      return s;
+    });
+    out = resolveTextCollisions(out, W, H, padL, padR, padT, padB, F);
+    return out;
+  }
+
+  function svgTextWidth(body, fs) {
+    var t = body.replace(/&#\d+;|&[a-z]+;/g, "x").replace(/<[^>]+>/g, "");
+    return t.length * fs * 0.57 + 2;
+  }
+
+  function textAttrs(attrStr) {
+    var a = {};
+    attrStr.replace(/([a-zA-Z0-9_-]+)="([^"]*)"/g, function (_, n, v) { a[n] = v; return _; });
+    return a;
+  }
+
+  function textTag(a, body) {
+    var s = "<text";
+    Object.keys(a).forEach(function (n) { s += " " + n + '="' + a[n] + '"'; });
+    return s + ">" + body + "</text>";
+  }
+
+  function r2n(n) { return String(Math.round(n * 100) / 100); }
+
+  /* Lay out chart text: notes go in a header band above the plot (wrapped), right-side level
+     names and left price ticks are spread apart, captions under the plot use extra rows. */
+  function resolveTextCollisions(svg, W, H, padL, padR, padT, padB, F) {
+    var items = [];
+    var re = /<text\b([^>]*)>([\s\S]*?)<\/text>/g, m;
+    while ((m = re.exec(svg))) items.push({ start: m.index, end: m.index + m[0].length, a: textAttrs(m[1]), body: m[2] });
+    if (!items.length) return svg;
+    var plotBottom = H - padB;
+    var fsOf = function (it) { return parseFloat(it.a["font-size"] || F); };
+    var anchorOf = function (it) { return it.a["text-anchor"] || "start"; };
+    var notes = [], right = [], left = [], caps = [];
+    items.forEach(function (it) {
+      var y = parseFloat(it.a.y), x = parseFloat(it.a.x), an = anchorOf(it);
+      it.kind = "keep";
+      if (y <= padT + 2.2 * F && it.body.replace(/<[^>]+>/g, "").trim().length <= 4 && y < padT) { it.kind = "keep"; } /* legend labels above the plot stay put */
+      else if (x >= W - padR + 4 && an === "start") { it.kind = "right"; right.push(it); }
+      else if (an === "end" && x <= padL - 2) { it.kind = "left"; left.push(it); }
+      else if (y > plotBottom + 1) { it.kind = "cap"; caps.push(it); }
+      else if (y <= padT + 2.2 * F && it.body.replace(/<[^>]+>/g, "").trim().length > 4) { it.kind = "note"; notes.push(it); }
+    });
+
+    function spread(g, gap, top, bot) {
+      if (g.length < 2) return;
+      g.sort(function (p, q) { return parseFloat(p.a.y) - parseFloat(q.a.y); });
+      var ys = g.map(function (it) { return parseFloat(it.a.y); }), i;
+      for (i = 1; i < g.length; i++) if (ys[i] - ys[i - 1] < gap) ys[i] = ys[i - 1] + gap;
+      if (ys[ys.length - 1] > bot) {
+        ys[ys.length - 1] = bot;
+        for (i = ys.length - 2; i >= 0; i--) if (ys[i + 1] - ys[i] < gap) ys[i] = ys[i + 1] - gap;
+      }
+      if (ys[0] < top) {
+        ys[0] = top;
+        for (i = 1; i < ys.length; i++) if (ys[i] - ys[i - 1] < gap) ys[i] = ys[i - 1] + gap;
+      }
+      g.forEach(function (it, j) { it.a.y = r2n(ys[j]); });
+    }
+    var gapY = F + 3;
+    spread(right, gapY, padT + F * 0.4, plotBottom - F * 0.35);
+    spread(left, gapY, padT + F * 0.4, plotBottom - F * 0.35);
+
+    /* header notes: wrap to the chart width, one line per row */
+    var headerLines = [];
+    var avail = W - 12;
+    notes.forEach(function (it) {
+      var fs = fsOf(it);
+      var words = it.body.split(" ");
+      var line = "";
+      words.forEach(function (wd) {
+        var trial = line ? line + " " + wd : wd;
+        if (line && svgTextWidth(trial, fs) > avail) { headerLines.push({ it: it, text: line, fs: fs }); line = wd; }
+        else line = trial;
+      });
+      if (line) headerLines.push({ it: it, text: line, fs: fs });
+    });
+    var headerH = 0;
+    if (headerLines.length) {
+      headerLines.forEach(function (l) { headerH += l.fs + 5; });
+      headerH += 3;
+    }
+
+    /* captions under the plot: rows */
+    function span(it) {
+      var x = parseFloat(it.a.x), w = svgTextWidth(it.body, fsOf(it)), an = anchorOf(it);
+      if (an === "middle") return [x - w / 2, x + w / 2];
+      if (an === "end") return [x - w, x];
+      return [x, x + w];
+    }
+    caps.sort(function (p, q) { return parseFloat(p.a.x) - parseFloat(q.a.x); });
+    var rows = [];
+    caps.forEach(function (it) {
+      var sp = span(it), placed = false;
+      /* keep inside the svg horizontally */
+      if (sp[0] < 2) { var dx = 2 - sp[0]; it.a.x = r2n(parseFloat(it.a.x) + dx); sp = span(it); }
+      if (sp[1] > W - 2) { var dx2 = sp[1] - (W - 2); it.a.x = r2n(parseFloat(it.a.x) - dx2); sp = span(it); }
+      for (var r = 0; r < rows.length && !placed; r++) {
+        var clash = rows[r].some(function (o) { var so = span(o); return sp[0] < so[1] + 6 && so[0] < sp[1] + 6; });
+        if (!clash) { rows[r].push(it); it.row = r; placed = true; }
+      }
+      if (!placed) { rows.push([it]); it.row = rows.length - 1; }
+    });
+    var baseCapY = caps.length ? Math.min.apply(null, caps.map(function (it) { return parseFloat(it.a.y); })) : 0;
+    caps.forEach(function (it) { it.a.y = r2n(baseCapY + it.row * (F + 4)); });
+    var extraBottom = rows.length > 1 ? (rows.length - 1) * (F + 4) : 0;
+
+    var out = "", pos = 0;
+    items.forEach(function (it) {
+      out += svg.slice(pos, it.start);
+      if (it.kind !== "note") out += textTag(it.a, it.body);
+      pos = it.end;
+    });
+    out += svg.slice(pos);
+
+    if (headerH) {
+      /* shift everything down by headerH and draw notes at the top */
+      out = out.replace(/<(rect|line|polyline|polygon|circle|text|path)\b([^>]*?)(\/?)>/g, function (all, tag, attrs, sc) {
+        var a = textAttrs(attrs);
+        var full = tag === "rect" && a.x === "0" && a.y === "0";
+        function sh(n) { if (a[n] != null) a[n] = r2n(parseFloat(a[n]) + headerH); }
+        if (!full) {
+          if (tag === "line") { sh("y1"); sh("y2"); }
+          else if (tag === "circle") sh("cy");
+          else if (tag === "text") sh("y");
+          else if (tag === "rect") sh("y");
+          else if (tag === "polyline" || tag === "polygon") {
+            a.points = a.points.trim().split(/\s+/).map(function (p) { var xy = p.split(","); return xy[0] + "," + r2n(parseFloat(xy[1]) + headerH); }).join(" ");
+          } else if (tag === "path") {
+            var toks = a.d.match(/[ML]|-?[0-9.]+/g) || [], axis = 0;
+            a.d = toks.map(function (tk) { if (tk === "M" || tk === "L") { axis = 0; return tk; } var v = axis === 0 ? tk : r2n(parseFloat(tk) + headerH); axis = 1 - axis; return v; }).join(" ");
+          }
+        }
+        var s = "<" + tag;
+        Object.keys(a).forEach(function (n) { s += " " + n + '="' + a[n] + '"'; });
+        return s + (sc ? "/>" : ">");
+      });
+      var hy = 0, head = "";
+      headerLines.forEach(function (l) {
+        hy += l.fs + 5;
+        var a = {};
+        Object.keys(l.it.a).forEach(function (n) { a[n] = l.it.a[n]; });
+        a.x = "6"; a.y = r2n(hy - 4); a["text-anchor"] = "start";
+        head += textTag(a, l.text);
+      });
+      out = out.replace(/(<\/svg>)/, head + "$1");
+      if (out.indexOf(head) < 0) out += head;
+    }
+    var grow = headerH + extraBottom;
+    if (grow) {
+      out = out.replace(/viewBox="0 0 ([0-9.]+) ([0-9.]+)"/, function (_, w, h) { return 'viewBox="0 0 ' + w + " " + r2n(parseFloat(h) + grow) + '"'; });
+      out = out.replace(/(<rect x="0" y="0" width="[0-9.]+" height=")([0-9.]+)(")/, function (_, a, h, b) { return a + r2n(parseFloat(h) + grow) + b; });
+    }
+    return out;
+  }
+
+  function fitChartsSoon() {
+    if (typeof document === "undefined" || !document.querySelectorAll) return;
+    var list = document.querySelectorAll("svg[data-cw]");
+    if (!list.length) return;
+    var changed = false;
+    for (var i = 0; i < list.length; i++) {
+      var svg = list[i];
+      if (!svg.getBoundingClientRect) continue;
+      var w = Math.round(svg.getBoundingClientRect().width);
+      var want = parseFloat(svg.getAttribute("data-cw"));
+      var known = chartWHints[i] > 0 ? chartWHints[i] : (i === 0 && chartWHint > 0 ? chartWHint : 0);
+      if (w > 50 && Math.abs(w - want) > 3 && known !== w) {
+        chartWHints[i] = w;
+        if (i === 0) chartWHint = w;
+        changed = true;
+      }
+    }
+    if (changed && chartFits < 4) {
+      chartFits++;
+      render();
+    } else chartFits = 0;
+  }
+
+  function hookResize() {
+    if (typeof window === "undefined" || !window.addEventListener) return;
+    var t = null;
+    window.addEventListener("resize", function () {
+      if (t) clearTimeout(t);
+      t = setTimeout(function () { chartWHint = 0; chartWHints = {}; chartFits = 0; render(); }, 150);
+    });
+  }
+
   function drawChart(scenario, shown, highlight, compact, trade, correction) {
     var W = 800, H = compact ? 230 : 520;
     var hasCorr = !!(correction && (correction.entries || correction.falses || correction.yours || correction.cues));
@@ -3639,7 +4047,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       });
     }
     parts.push("</svg>");
-    return parts.join("");
+    return layoutSvg(parts.join(""), compact, "main");
   }
 
 
@@ -5364,7 +5772,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       parts.push('<text x="' + (padL + k * 46 + 18) + '" y="14" fill="' + it[1] + '" font-size="11" font-weight="700" font-family="system-ui,sans-serif">' + it[0] + "</text>");
     });
     parts.push("</svg>");
-    return parts.join("");
+    return layoutSvg(parts.join(""), false, "vomy");
   }
 
   function vomyChartHtml(q, revealed) {
@@ -5553,7 +5961,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     line("e21", "#58a6ff", 2);
     line("e8", "#e3b341", 2.4);
     parts.push("</svg>");
-    return parts.join("");
+    return layoutSvg(parts.join(""), false, "hourly");
   }
 
   function renderMtf() {
@@ -6778,7 +7186,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     }
     if (st && ex) {
       html += "<h3>Stale vs full range</h3>";
-      html += '<div class="pair"><div class="pair-label">Stale — old break, no setup</div>' + drawChart(st, N_VIS, "fence", true) + "</div>";
+      html += '<div class="pair"><div><div class="pair-label">Stale — old break, no setup</div>' + drawChart(st, N_VIS, "fence", true) + "</div>";
       html += '<div><div class="pair-label">Extended — already at 1 ATR (full range)</div>' + drawChart(ex, N_VIS, "fence", true) + "</div></div>";
     }
     html += '<button type="button" class="opt tone-none" id="learn-back">Back to practice</button>';
@@ -6787,6 +7195,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
   }
 
   function render() {
+    chartSeq = 0;
     var root = el("app");
     var skill = ui.skill || lowestSkill(save);
     var meter = skillMeter(save.logs, skill, save.skills && save.skills[skill]);
@@ -6842,30 +7251,35 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
 
     if (ui.view === "trade") {
       root.innerHTML = header + renderTrade();
+      fitChartsSoon();
       bind();
       return;
     }
 
     if (ui.view === "replay") {
       root.innerHTML = header + renderReplay();
+      fitChartsSoon();
       bind();
       return;
     }
 
     if (ui.view === "learn") {
       root.innerHTML = header + renderLearn();
+      fitChartsSoon();
       bind();
       return;
     }
 
     if (ui.view === "fixnote") {
       root.innerHTML = header + renderFixNote();
+      fitChartsSoon();
       bind();
       return;
     }
 
     if (ui.view === "transfer") {
       root.innerHTML = header + renderTransfer();
+      fitChartsSoon();
       bind();
       transferBind();
       return;
@@ -6873,24 +7287,28 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
 
     if (ui.view === "manage") {
       root.innerHTML = header + renderManage();
+      fitChartsSoon();
       bind();
       return;
     }
 
     if (ui.view === "vomy") {
       root.innerHTML = header + renderVomy();
+      fitChartsSoon();
       bind();
       return;
     }
 
     if (ui.view === "mtf") {
       root.innerHTML = header + renderMtf();
+      fitChartsSoon();
       bind();
       return;
     }
 
     if (ui.view === "why" || ui.view === "grad" || ui.view === "live" || ui.view === "golive") {
       root.innerHTML = header + (ui.view === "why" ? renderWhy() : ui.view === "grad" ? renderGrad() : ui.view === "live" ? renderLive() : renderGoLive());
+      fitChartsSoon();
       bind();
       gradBind();
       return;
@@ -6898,6 +7316,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
 
     if (ui.view === "exam") {
       root.innerHTML = header + renderExam();
+      fitChartsSoon();
       bind();
       return;
     }
@@ -6905,6 +7324,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     var s = current();
     if (!s) {
       root.innerHTML = header + "<p class='prompt'>No charts loaded.</p>";
+      fitChartsSoon();
       bind();
       return;
     }
@@ -6981,6 +7401,8 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
           var missBit = (chk.miss8 != null && chk.miss8 > 0.01) ? (" The " + (chk.side === "short" ? "high" : "low") + " missed the 8 by " + fmtPts(chk.miss8) + " points — a trigger recapture still counts.") : "";
           body += "<p class=\"muted\">The pull is a recapture of the " + (chk.side === "short" ? "put" : "call") + " trigger, not a wick of the 8." + missBit + "</p>";
         } else if (!chk.yes) body += "<p class=\"muted\">" + esc((lessonLines(s, "gg")[0] || "")) + "</p>";
+        var hc = holdCloseText(s);
+        if (hc) body += "<p class=\"muted hold-close\">" + esc(hc) + "</p>";
       } else {
         if (playCorr && playCorr.line) {
           if (lines[0] && lines[0] !== playCorr.line) body += '<p class="muted">' + esc(lines[0]) + "</p>";
@@ -7002,6 +7424,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
 
     root.innerHTML = header + '<div class="stage">' + body + "</div>";
     bind();
+    fitChartsSoon();
     if (ui.view === "play" && ui.phase === "ask" && ui.speed && !speedTimer) startSpeedClock();
   }
 
@@ -8963,6 +9386,8 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
 
   /* ---------- Pack rebuild migration (t409): restate P&L, retire dead ids, keep progress ---------- */
   var FLAG_ANSWERS = {
+  "s604": "Label stands: long Golden Gate, but it is a very close call, so the confusion makes sense. It tagged 38.2 and pulled back to the 8. On the decision bar the close was 8,827.00 and the 8 EMA was 8,827.18, so the close finished 0.18 below the 8. The rule allows one tick (0.25) past the 8, so that counts as held. A nearby chart that looks similar, s602, is the opposite: its decision close finished 0.58 below the 8, more than one tick, so that one is 'didn't hold the 8'. If that was the one you saw just before, that is the difference. Only the decision bar's close counts, and a wick through the 8 is fine. The Golden Gate checklist and the 'didn't hold' explanation now spell out the decision close against the 8.",
+  "s606": "Label stands: long Golden Gate. It broke the call trigger, closed through 38.2, and pulled back to the 8. Two bars before the decision, price did close about 1 point below the 8, but those bars are not the decision. The hold is judged only on the decision bar's close, which was 3,904.25 against the 8 EMA at 3,899.56, 4.69 above the 8 and above the trigger, with 61.8 not yet tagged. Earlier closes past the 8 don't cancel a Golden Gate if the decision close is back on the 8's side. The checklist now shows the decision close against the 8.",
   "s293": "You were right to doubt it. Retired. It sits in early 2019, before there is enough clean history to compute a trustworthy ATR, and there was a hole in the data next to it. Same family of problem as your other 61.8 flags: the levels were built on a bad ATR. Takeaway: 61.8 only counts if price actually touched it (a wick is enough).",
   "s387": "You were right: the label was wrong. On the old, too-small ATR the 61.8 line was drawn too close, so it looked tagged and was called 'stale'. On the corrected ATR the move only reached about 61% of the range, just short of 61.8, so it was not stale. Retired because it sits too near a boundary to teach. Takeaway: 61.8 counts when a wick touches it, 'almost' does not.",
   "s336": "Different from the 61.8 problem. This one is a real no-trade: it tagged 38.2 and pulled back, but the decision close finished 0.83 points past the 8, on the wrong side. That is 'didn't hold the 8'. Staying beyond the trigger is not enough. 61.8 was not tagged yet and was not the reason. Label stands.",
@@ -9478,6 +9903,16 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
 
   backupBeforeMigration();
   packMigrate();
+  /* Answer newly reviewed flags without re-running the pack migration (t418). Only fills an empty answer. */
+  (function () {
+    if (typeof loadProblem !== 'undefined' && loadProblem) return;
+    var changed = false;
+    (save.flags || []).forEach(function (f) {
+      var a = FLAG_ANSWERS[f.id];
+      if (a && !f.resp) { f.resp = a; f.closedAt = Date.now(); changed = true; }
+    });
+    if (changed) writeSave(save);
+  })();
   gradInit();
   lookPairsPrune();
 
@@ -9671,6 +10106,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     }
   };
 
+  hookResize();
   begin();
   render();
 })();
