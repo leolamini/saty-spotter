@@ -2670,6 +2670,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
   }
 
   function writeSave(s) {
+    if (loadProblem) return false; /* stored data could not be read: keep it untouched */
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
       return true;
@@ -6735,6 +6736,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     var dueNow = reviewDueCount(save);
     if (dueNow) html += '<button type="button" class="opt tone-long" id="btn-review">Review due (' + dueNow + ")</button>";
     if (save.fix) html += '<button type="button" class="opt ' + (save.fix.seen ? "tone-none" : "tone-long") + '" id="btn-fixnote">What changed in the charts · my answers to your flags' + (save.fix.seen ? "" : " · new") + "</button>";
+    html += '<button type="button" class="opt tone-none" id="btn-transfer2">Move progress between devices (export / import)</button>';
     html += '<button type="button" class="opt tone-long" id="btn-lookpairs">Fresh vs pullback pairs</button>';
     html += '<button type="button" class="opt tone-long" id="btn-hold8">Did it hold the 8? (Golden Gate vs failed)</button>';
     html += '<button type="button" class="opt tone-long" id="btn-notrade">Trade or no trade?</button>';
@@ -6797,6 +6799,7 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
           '<button type="button" class="learn-link" id="btn-replay">Day replay</button>' +
           '<button type="button" class="learn-link" id="btn-exam">Answer key</button>' +
           '<button type="button" class="learn-link" id="btn-share">Send my progress</button>' +
+          '<button type="button" class="learn-link" id="btn-transfer">Move progress</button>' +
         "</div>" +
       "</header>" +
       '<div class="share-note" id="share-note">' + (ui.shareNote ? esc(ui.shareNote) : "") + "</div>" +
@@ -6824,6 +6827,8 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
         ? "Vomy drill · from the Vomy video"
         : ui.view === "mtf"
         ? "Hourly ribbon · a thesis read, not a hard skip"
+        : ui.view === "transfer"
+          ? "Move progress between devices"
         : ui.view === "fixnote"
           ? "What changed in the charts"
         : ui.view === "learn"
@@ -6856,6 +6861,13 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     if (ui.view === "fixnote") {
       root.innerHTML = header + renderFixNote();
       bind();
+      return;
+    }
+
+    if (ui.view === "transfer") {
+      root.innerHTML = header + renderTransfer();
+      bind();
+      transferBind();
       return;
     }
 
@@ -7044,6 +7056,8 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
       startPlay(true, "no-trade", null, { skillOnly: true, n: 8 });
       render();
     });
+    hook("btn-transfer", function () { clearAuto(); clearSpeed(); clearL2Timer(); ui.view = "transfer"; transferPending = null; ui.transferErr = ""; render(); });
+    hook("btn-transfer2", function () { clearAuto(); clearSpeed(); clearL2Timer(); ui.view = "transfer"; transferPending = null; ui.transferErr = ""; render(); });
     hook("btn-fixnote", function () {
       clearAuto(); clearSpeed(); clearL2Timer();
       if (save.l2) save.l2.resume = false;
@@ -9161,11 +9175,314 @@ d172|E|jzbu|np5|55q|16|27|hhhhSSzzzzzzzzzzzzzzzzzzzzz|DDDDDDDDDDDDDDDDDDDDDDDDDD
     return fixNoteHtml();
   }
 
+  /* ---------- Progress transfer between devices (export / import) + safety backups ---------- */
+  var BACKUP_PREFIX = STORAGE_KEY + "-backup-";
+  var TRANSFER_TAG = "SATY-SPOTTER-PROGRESS-1:";
+  var loadProblem = null; /* set when stored data exists but could not be read; writes are then blocked */
+
+  function backupPut(name, raw) {
+    try {
+      var k = BACKUP_PREFIX + name;
+      if (localStorage.getItem(k) == null) localStorage.setItem(k, raw);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function backupList() {
+    var out = [];
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf(BACKUP_PREFIX) === 0) out.push(k);
+      }
+    } catch (e) {}
+    return out.sort();
+  }
+
+  function rawLooksLikeSave(raw) {
+    try { var p = JSON.parse(raw); return !!(p && Array.isArray(p.logs)); } catch (e) { return false; }
+  }
+
+  /* Called once at startup, before anything writes: keep a copy of the pre-update save. */
+  function backupBeforeMigration() {
+    var raw = null;
+    try { raw = localStorage.getItem(STORAGE_KEY); } catch (e) { return; }
+    if (!raw) return;
+    if (!rawLooksLikeSave(raw)) {
+      backupPut("unreadable", raw);
+      loadProblem = "unreadable";
+      return;
+    }
+    var p = null;
+    try { p = JSON.parse(raw); } catch (e) {}
+    if (p && !(Number(p.packRev) >= PACK_REV)) backupPut("before-update", raw);
+  }
+
+  function transferSummary(s) {
+    var held = s.grad && s.grad.held && s.grad.held.charts ? s.grad.held.charts.length : 0;
+    return {
+      answered: (s.logs || []).length,
+      flags: (s.flags || []).length,
+      l2: s.l2 && s.l2.trades ? s.l2.trades.length : 0,
+      replay: s.replay && s.replay.days ? s.replay.days.length : 0,
+      review: s.review && s.review.items ? Object.keys(s.review.items).length : 0,
+      held: held,
+      best: s.bestStreak || 0
+    };
+  }
+
+  function summaryLine(t) {
+    return t.answered + " answers · best streak " + t.best + " · " + t.flags + " flags · " + t.l2 + " Level 2 records · " + t.replay + " replay days · " + t.review + " review items · " + t.held + " held back";
+  }
+
+  function exportText() {
+    return TRANSFER_TAG + JSON.stringify(save);
+  }
+
+  function parseTransfer(text) {
+    var t = String(text || "").trim();
+    if (!t) return { err: "Nothing to import." };
+    if (t.indexOf(TRANSFER_TAG) === 0) t = t.slice(TRANSFER_TAG.length).trim();
+    var p;
+    try { p = JSON.parse(t); } catch (e) { return { err: "That is not a Saty Spotter progress backup (it is not valid text from Export)." }; }
+    if (p && p.save && typeof p.save === "object") p = p.save;
+    if (!p || typeof p !== "object" || !Array.isArray(p.logs)) return { err: "That is not a Saty Spotter progress backup (no answer history found)." };
+    if (p.v != null && p.v !== 1 && p.v !== 2) return { err: "That backup is from an unknown version." };
+    return { raw: p };
+  }
+
+  function idUnion(a, b) {
+    var seen = {}, out = [];
+    (a || []).concat(b || []).forEach(function (x) {
+      var k = typeof x === "string" ? x : JSON.stringify(x);
+      if (!seen[k]) { seen[k] = 1; out.push(x); }
+    });
+    return out;
+  }
+
+  function logKey(l) { return JSON.stringify([l.id, l.q, l.correct, l.ms, l.tag, l.code, l.timeout]); }
+
+  /* Merge keeps everything from both copies. Answers are joined without doubling the ones both copies share. */
+  function mergeSaves(a, b) {
+    var m = JSON.parse(JSON.stringify(a));
+    var ka = (a.logs || []).map(logKey), kb = (b.logs || []).map(logKey);
+    var bInA = kb.length <= ka.length && kb.every(function (k, i) { return ka[i] === k; });
+    var aInB = ka.length <= kb.length && ka.every(function (k, i) { return kb[i] === k; });
+    if (aInB) m.logs = (b.logs || []).slice();
+    else if (!bInA) {
+      var have = {};
+      ka.forEach(function (k) { have[k] = (have[k] || 0) + 1; });
+      m.logs = (a.logs || []).slice();
+      (b.logs || []).forEach(function (l, i) {
+        if (have[kb[i]]) { have[kb[i]]--; return; }
+        m.logs.push(l);
+      });
+    }
+    m.misses = idUnion(a.misses, b.misses);
+    m.seen = idUnion(a.seen, b.seen);
+    m.shown = idUnion(a.shown, b.shown);
+    m.charts = idUnion(a.charts, b.charts);
+    m.lastSeen = Object.assign({}, b.lastSeen || {}, a.lastSeen || {});
+    Object.keys(b.lastSeen || {}).forEach(function (id) { m.lastSeen[id] = Math.max(Number(m.lastSeen[id]) || 0, Number(b.lastSeen[id]) || 0); });
+    m.lastResult = Object.assign({}, b.lastResult || {}, a.lastResult || {});
+    m.bestStreak = Math.max(Number(a.bestStreak) || 0, Number(b.bestStreak) || 0);
+    m.points = Math.max(Number(a.points) || 0, Number(b.points) || 0);
+    m.skills = Object.assign({}, b.skills || {}, a.skills || {});
+    /* flags: union by chart + view; keep a note and an answer if either copy has one */
+    var fm = {};
+    (a.flags || []).concat(b.flags || []).forEach(function (f) {
+      var k = f.id + "|" + f.view;
+      if (!fm[k]) { fm[k] = Object.assign({}, f); return; }
+      if (!fm[k].note && f.note) fm[k].note = f.note;
+      if (!fm[k].resp && f.resp) { fm[k].resp = f.resp; fm[k].closedAt = f.closedAt; }
+    });
+    m.flags = Object.keys(fm).map(function (k) { return fm[k]; });
+    /* Level 2, replay and the other drills: take the copy with more history, add records the other has that it lacks */
+    function more(x, y, n) { return (n(y) > n(x)) ? [y, x] : [x, y]; }
+    var pick;
+    if (a.l2 || b.l2) {
+      pick = more(a.l2 || emptyL2(), b.l2 || emptyL2(), function (x) { return (x.trades || []).length; });
+      m.l2 = JSON.parse(JSON.stringify(pick[0]));
+      var tk = {};
+      (m.l2.trades || []).forEach(function (t) { tk[JSON.stringify([t.id, t.pick, t.stop, t.target, t.r])] = 1; });
+      (pick[1].trades || []).forEach(function (t) { var k = JSON.stringify([t.id, t.pick, t.stop, t.target, t.r]); if (!tk[k]) { tk[k] = 1; m.l2.trades.push(t); m.l2.rSum = (Number(m.l2.rSum) || 0) + (Number(t.r) || 0); m.l2.dollars = (Number(m.l2.dollars) || 0) + (Number(t.dollars) || 0); } });
+      m.l2.processOk = Math.max(Number(pick[0].processOk) || 0, Number(pick[1].processOk) || 0);
+      m.l2.processN = Math.max(Number(pick[0].processN) || 0, Number(pick[1].processN) || 0);
+      m.l2.sessions = Math.max(Number(pick[0].sessions) || 0, Number(pick[1].sessions) || 0);
+      m.l2.session = null;
+    }
+    if (a.replay || b.replay) {
+      pick = more(a.replay || emptyReplay(), b.replay || emptyReplay(), function (x) { return (x.days || []).length; });
+      m.replay = JSON.parse(JSON.stringify(pick[0]));
+      var dk = {};
+      (m.replay.days || []).forEach(function (d) { dk[d.id + "|" + d.at] = 1; });
+      (pick[1].days || []).forEach(function (d) { if (!dk[d.id + "|" + d.at]) { dk[d.id + "|" + d.at] = 1; m.replay.days.push(d); } });
+      m.replay.finished = (m.replay.days || []).length;
+      m.replay.session = null;
+    }
+    ["aside", "manage", "vomy", "mtf", "exam", "live"].forEach(function (key) {
+      if (!a[key] && !b[key]) return;
+      var na = JSON.stringify(a[key] || {}).length, nb = JSON.stringify(b[key] || {}).length;
+      m[key] = JSON.parse(JSON.stringify(nb > na ? b[key] : (a[key] || b[key])));
+      if (m[key] && m[key].session) m[key].session = null;
+    });
+    if (a.grad || b.grad) {
+      var ga = a.grad || emptyGrad(), gb = b.grad || emptyGrad();
+      var base = (a.logs || []).length >= (b.logs || []).length ? ga : gb;
+      var other = base === ga ? gb : ga;
+      m.grad = JSON.parse(JSON.stringify(base));
+      m.grad.why = m.grad.why || {};
+      var ow = other.why || {};
+      m.grad.why.best = Math.max(Number(m.grad.why.best) || 0, Number(ow.best) || 0);
+      if (!m.grad.why.last && ow.last) m.grad.why.last = ow.last;
+      if (!m.grad.why.passedAt && ow.passedAt) m.grad.why.passedAt = ow.passedAt;
+      m.grad.exams = (m.grad.exams || []).concat((other.exams || []).filter(function (e) { return JSON.stringify(m.grad.exams || []).indexOf(JSON.stringify(e)) < 0; }));
+      if (!m.grad.gradAt && other.gradAt) m.grad.gradAt = other.gradAt;
+      m.grad.session = null;
+      if (m.grad.why) m.grad.why.session = null;
+    }
+    var ra = a.review || emptyReview(), rb = b.review || emptyReview();
+    m.review = { items: {}, seeded: true, dayPack: ra.dayPack || rb.dayPack || null };
+    [rb.items || {}, ra.items || {}].forEach(function (items) {
+      Object.keys(items).forEach(function (k) {
+        var it = items[k], cur = m.review.items[k];
+        if (!cur || (Number(it.streak) || 0) > (Number(cur.streak) || 0)) m.review.items[k] = it;
+      });
+    });
+    m.session = null;
+    /* if either copy predates the chart update, run the update migration again (it is safe to repeat) */
+    m.packRev = Math.min(Number(a.packRev) || 0, Number(b.packRev) || 0);
+    m.fix = (Number(a.packRev) || 0) <= (Number(b.packRev) || 0) ? (a.fix || b.fix || null) : (b.fix || a.fix || null);
+    return m;
+  }
+
+  var transferPending = null;
+
+  function transferApply(mode) {
+    if (!transferPending) return;
+    var incoming = transferPending;
+    var backupName = "before-import-" + Date.now();
+    try { backupPut(backupName, JSON.stringify(save)); } catch (e) {}
+    var next;
+    if (mode === "replace") {
+      next = parseSave(JSON.stringify(incoming));
+    } else {
+      next = parseSave(JSON.stringify(mergeSaves(save, parseSave(JSON.stringify(incoming)))));
+    }
+    loadProblem = null;
+    save = next;
+    writeSave(save);
+    try { location.reload(); } catch (e) {}
+  }
+
+  function renderTransfer() {
+    var html = '<div class="learn"><h2>Move progress between devices</h2>';
+    if (loadProblem) html += '<p class="prompt">This browser has saved data that could not be read. Nothing has been overwritten, and new answers on this page are not being saved, so the stored data stays as it is. If a readable backup is listed under Restore a backup below, you can restore it. Otherwise keep a copy of this browser\u2019s data before clearing anything.</p>';
+    html += '<p class="prompt">Progress is stored separately in each browser, so your phone and your computer each keep their own. To bring them together, export on one device and import on the other.</p>';
+    html += "<h3>This device now</h3><p>" + esc(summaryLine(transferSummary(save))) + "</p>";
+    html += "<h3>1. Export (on the device that has the progress)</h3>";
+    html += '<button type="button" class="opt tone-long" id="tr-export-file">Download backup file</button>';
+    html += '<button type="button" class="opt tone-none" id="tr-export-copy">Copy backup as text</button>';
+    html += '<textarea id="tr-export-text" rows="3" readonly placeholder="The backup text appears here if copying is not available" style="width:100%;box-sizing:border-box"></textarea>';
+    html += '<p class="muted" id="tr-msg"></p>';
+    html += "<h3>2. Import (on the other device)</h3>";
+    html += '<input type="file" id="tr-file" accept=".txt,.json,text/plain,application/json">';
+    html += '<p class="muted">Or paste the backup text:</p>';
+    html += '<textarea id="tr-import-text" rows="3" style="width:100%;box-sizing:border-box"></textarea>';
+    html += '<button type="button" class="opt tone-long" id="tr-check">Check backup</button>';
+    if (ui.transferErr) html += '<p class="prompt">' + esc(ui.transferErr) + "</p>";
+    if (transferPending) {
+      var inc = transferSummary(parseSave(JSON.stringify(transferPending)));
+      html += '<div class="flag-resp"><strong>Backup looks good.</strong> It holds: ' + esc(summaryLine(inc)) + "<br>This device holds: " + esc(summaryLine(transferSummary(save))) + "</div>";
+      html += '<p class="prompt">Choose what to do. Nothing changes until you press one and confirm.</p>';
+      html += '<button type="button" class="opt tone-long" id="tr-merge">Merge: keep both (recommended)</button>';
+      html += '<button type="button" class="opt tone-none" id="tr-replace">Replace this device with the backup</button>';
+      html += '<button type="button" class="opt tone-none" id="tr-cancel">Cancel</button>';
+    }
+    var bl = backupList();
+    if (bl.length) {
+      html += "<h3>Restore a backup</h3><p class=\"muted\">The app keeps copies: before the chart update, before any import, and any data it could not read.</p>";
+      bl.forEach(function (k, i) {
+        var raw = "", t = null;
+        try { raw = localStorage.getItem(k) || ""; } catch (e) {}
+        var ok = rawLooksLikeSave(raw);
+        if (ok) t = transferSummary(parseSave(raw));
+        html += '<div class="flag-resp-row"><strong>' + esc(k.slice(BACKUP_PREFIX.length)) + "</strong> " + (ok ? esc(summaryLine(t)) : "(unreadable copy, kept as is)");
+        if (ok) html += ' <button type="button" class="opt tone-none" data-restore="' + esc(k) + '" id="tr-restore-' + i + '">Restore this copy</button>';
+        html += "</div>";
+      });
+    }
+    html += '<button type="button" class="opt tone-none" id="tr-back">Back</button></div>';
+    return html;
+  }
+
+  function transferBind() {
+    function hook(id, fn) { var n = el(id); if (n) n.onclick = fn; }
+    function msg(t) { var n = el("tr-msg"); if (n) n.textContent = t; }
+    hook("tr-back", function () { ui.view = "learn"; transferPending = null; ui.transferErr = ""; render(); });
+    hook("tr-export-copy", function () {
+      var text = exportText();
+      var ta = el("tr-export-text"); if (ta) ta.value = text;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { msg("Copied. Send it to the other device (AirDrop, mail, notes)."); }).catch(function () { msg("Copy failed. Select the text in the box and copy it."); });
+          return;
+        }
+      } catch (e) {}
+      msg("Select the text in the box and copy it.");
+    });
+    hook("tr-export-file", function () {
+      try {
+        var blob = new Blob([exportText()], { type: "text/plain" });
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "saty-spotter-progress-" + todayStamp() + ".txt";
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        msg("Backup file downloaded.");
+      } catch (e) { msg("Download not available here. Use Copy backup as text."); }
+    });
+    var file = el("tr-file");
+    if (file) file.onchange = function () {
+      var f = file.files && file.files[0];
+      if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () { var ta = el("tr-import-text"); if (ta) ta.value = String(rd.result || ""); };
+      rd.readAsText(f);
+    };
+    hook("tr-check", function () {
+      var ta = el("tr-import-text");
+      var r = parseTransfer(ta ? ta.value : "");
+      ui.transferErr = r.err || "";
+      transferPending = r.err ? null : r.raw;
+      render();
+    });
+    hook("tr-cancel", function () { transferPending = null; render(); });
+    hook("tr-merge", function () {
+      if (!transferPending) return;
+      if (window.confirm("Merge the backup into this device? Nothing is deleted; this device's current progress is backed up first.")) transferApply("merge");
+    });
+    hook("tr-replace", function () {
+      if (!transferPending) return;
+      if (window.confirm("Replace this device's progress with the backup? This device's current progress is backed up first and can be restored from this page.")) transferApply("replace");
+    });
+    backupList().forEach(function (k, i) {
+      hook("tr-restore-" + i, function () {
+        var raw = localStorage.getItem(k);
+        if (!rawLooksLikeSave(raw)) return;
+        if (!window.confirm("Restore this saved copy? The progress now on this device is backed up first.")) return;
+        transferPending = JSON.parse(raw);
+        transferApply("replace");
+      });
+    });
+  }
+
+  backupBeforeMigration();
   packMigrate();
   gradInit();
   lookPairsPrune();
 
   window.__spotter = {
+    transfer: { exportText: exportText, parse: parseTransfer, merge: mergeSaves, apply: transferApply, summary: transferSummary, backups: backupList, setPending: function (p) { transferPending = p; }, problem: function () { return loadProblem; }, prefix: BACKUP_PREFIX },
     packMigrate: packMigrate, startHoldDrill: startHoldDrill, fixNoteHtml: fixNoteHtml, lookPairs: LOOK_PAIRS, flagAnswers: FLAG_ANSWERS, progressText: progressText,
     grad: {
       cfg: GRAD_CFG, state: gradState, init: gradInit, heldCharts: gradHeldCharts, heldDays: gradHeldDays, buildHeld: gradBuildHeld,
